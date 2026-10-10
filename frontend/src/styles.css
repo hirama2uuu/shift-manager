@@ -3424,3 +3424,85 @@ body {
     position: static;
   }
 }
+
+/* Shift management: keep filters compact and actions prominent. */
+.shift-page .shift-toolbar {
+  width: min(100%, 790px);
+  padding: 14px 16px;
+}
+.shift-page .shift-toolbar .toolbar-controls {
+  grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.shift-page .shift-toolbar .field-label {
+  font-size: 13px;
+}
+.shift-page .shift-toolbar .input {
+  min-height: 44px;
+  font-size: 15px;
+}
+.shift-page .page-heading > .button-group {
+  gap: 12px;
+}
+.shift-page .page-heading > .button-group .btn {
+  min-height: 56px;
+  padding: 14px 20px;
+  border-radius: 12px;
+  font-size: 17px;
+  box-shadow: 0 5px 14px #176f7626;
+}
+.shift-page .page-heading > .button-group .btn:nth-child(1) {
+  background: #dcf5ef;
+  border-color: #73cabf;
+  color: #116c70;
+}
+.shift-page .page-heading > .button-group .btn:nth-child(2) {
+  background: #dceffa;
+  border-color: #8bc6e7;
+  color: #185e83;
+}
+.shift-page .page-heading > .button-group .btn:nth-child(3) {
+  background: #167e82;
+  border-color: #167e82;
+  color: #ffffff;
+  box-shadow: 0 8px 20px #167e8240;
+}
+.shift-page
+  .page-heading
+  > .button-group
+  .btn:nth-child(1):hover:not(:disabled) {
+  background: #c6eee6;
+}
+.shift-page
+  .page-heading
+  > .button-group
+  .btn:nth-child(2):hover:not(:disabled) {
+  background: #c9e6f7;
+}
+.shift-page
+  .page-heading
+  > .button-group
+  .btn:nth-child(3):hover:not(:disabled) {
+  background: #106b70;
+}
+@media (max-width: 760px) {
+  .shift-page .page-heading > .button-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .shift-page .page-heading > .button-group .btn {
+    min-width: 0;
+    padding: 12px 8px;
+    font-size: 15px;
+  }
+  .shift-page .page-heading > .button-group .btn:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  .shift-page .shift-toolbar .toolbar-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .shift-page .shift-toolbar .field:first-child {
+    grid-column: 1 / -1;
+  }
+}
