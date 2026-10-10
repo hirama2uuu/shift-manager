@@ -3,8 +3,9 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   CalendarDays,
-  CheckCircle2,
   Clock3,
+  Copy,
+  Link2,
   MoreHorizontal,
   Plus,
   Trash2,
@@ -21,81 +22,34 @@ export function Dashboard() {
   const navigate = useNavigate();
   const [adminInputs, setAdminInputs] = useState<Record<number, string>>({});
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [sharingId, setSharingId] = useState<number | null>(null);
+  const [copied, setCopied] = useState(false);
   if (!data) return null;
-  const active = data.recruitments.filter((r) => r.status === "OPEN").length;
-  const published = data.recruitments.filter(
-    (r) => r.status === "PUBLISHED",
-  ).length;
-  const memberCount = data.members.length;
   return (
-    <div className="page-container">
+    <div className="page-container dashboard-page">
       <div className="page-heading with-action">
         <div>
-          <div className="section-kicker">OVERVIEW</div>
-          <h1>ダッシュボード</h1>
-          <p>おかえりなさい。募集とシフトの状況を確認しましょう。</p>
+          <h1>管理画面</h1>
         </div>
-        <Link to="/admin/recruitments/new" className="btn btn-primary">
-          <Plus size={18} />
+        <Link
+          to="/admin/recruitments/new"
+          className="btn btn-primary dashboard-create-button"
+        >
+          <Plus size={21} />
           新しい募集
         </Link>
-      </div>
-      <div className="stat-grid">
-        <Card className="stat-card">
-          <div className="stat-icon violet">
-            <CalendarDays size={21} />
-          </div>
-          <div>
-            <span>管理中の募集</span>
-            <strong>
-              {data.recruitments.length}
-              <small>件</small>
-            </strong>
-          </div>
-        </Card>
-        <Card className="stat-card">
-          <div className="stat-icon blue">
-            <Clock3 size={21} />
-          </div>
-          <div>
-            <span>募集中</span>
-            <strong>
-              {active}
-              <small>件</small>
-            </strong>
-          </div>
-        </Card>
-        <Card className="stat-card">
-          <div className="stat-icon green">
-            <CheckCircle2 size={21} />
-          </div>
-          <div>
-            <span>公開済み</span>
-            <strong>
-              {published}
-              <small>件</small>
-            </strong>
-          </div>
-        </Card>
-        <Card className="stat-card">
-          <div className="stat-icon amber">
-            <UsersRound size={21} />
-          </div>
-          <div>
-            <span>登録メンバー</span>
-            <strong>
-              {memberCount}
-              <small>人</small>
-            </strong>
-          </div>
-        </Card>
       </div>
       <div className="section-row">
         <div>
           <h2>管理している募集</h2>
-          <p>募集内容や共同管理者を編集できます。</p>
         </div>
-        <span className="muted small">全 {data.recruitments.length} 件</span>
+        <div className="dashboard-list-actions">
+          <Link to="/admin/members" className="text-link">
+            <UsersRound size={17} />
+            メンバー管理
+          </Link>
+          <span className="muted small">全 {data.recruitments.length} 件</span>
+        </div>
       </div>
       <div className="dashboard-list">
         {data.recruitments.length ? (
@@ -170,6 +124,21 @@ export function Dashboard() {
                     </span>
                   </div>
                   <div className="button-group">
+                    {r.status === "OPEN" && (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setSharingId(
+                            sharingId === r.recruitment_id
+                              ? null
+                              : r.recruitment_id,
+                          );
+                          setCopied(false);
+                        }}
+                      >
+                        <Link2 size={15} /> 参加リンク
+                      </Button>
+                    )}
                     <Link
                       className="btn btn-ghost"
                       to={`/admin/recruitments/${r.recruitment_id}/edit`}
@@ -184,6 +153,33 @@ export function Dashboard() {
                     </Link>
                   </div>
                 </div>
+                {sharingId === r.recruitment_id && (
+                  <div className="share-panel">
+                    <strong>参加者にこのリンクを共有</strong>
+                    <div className="edit-link-row">
+                      <Input
+                        readOnly
+                        aria-label="参加リンク"
+                        value={`${window.location.origin}/recruitments/${r.recruitment_id}/availability`}
+                        onFocus={(event) => event.target.select()}
+                      />
+                      <Button
+                        variant="secondary"
+                        onClick={() =>
+                          void navigator.clipboard
+                            .writeText(
+                              `${window.location.origin}/recruitments/${r.recruitment_id}/availability`,
+                            )
+                            .then(() => setCopied(true))
+                            .catch(() => setCopied(false))
+                        }
+                      >
+                        <Copy size={15} />
+                        {copied ? "コピー済み" : "コピー"}
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 {expanded === r.recruitment_id && (
                   <div className="admin-panel">
                     <div className="flex-between">

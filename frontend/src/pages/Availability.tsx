@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft,
   CalendarDays,
   Check,
   ChevronRight,
   Clock3,
+  Copy,
   Heart,
   Info,
+  Link2,
+  LockKeyhole,
   Send,
-  UserRound,
 } from "lucide-react";
 import { useApp } from "../AppContext";
+import { Button, Card, Input, Select } from "../components/UI";
 import { shiftService } from "../services";
-import { Badge, Button, Card, Empty, Select } from "../components/UI";
+import type { TimeSlot } from "../types";
 import {
   displayTime,
   formatDate,
@@ -22,64 +24,98 @@ import {
   toMinutes,
   toTime,
 } from "../utils";
-import type { TimeSlot } from "../types";
 
 export function AvailabilityPage() {
   const { id } = useParams();
-  const { data, run } = useApp();
   const recruitmentId = Number(id);
-  const recruitment = data?.recruitments.find(
-    (r) => r.recruitment_id === recruitmentId,
-  );
-  const members = useMemo(
-    () => data?.members.filter((m) => m.recruitment_id === recruitmentId) || [],
-    [data, recruitmentId],
-  );
-  const [memberId, setMemberId] = useState<number>(0);
+  const { data, run } = useApp();
+  const [params, setParams] = useSearchParams();
+  const editToken = params.get("edit") || "";
+  const [editState, setEditState] = useState<
+    "new" | "loading" | "verified" | "invalid"
+  >("new");
+  const [editingMemberId, setEditingMemberId] = useState<number | null>(null);
+  const [name, setName] = useState("");
+  const [departmentId, setDepartmentId] = useState(0);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [coworkers, setCoworkers] = useState<Set<number>>(new Set());
-  const [dayId, setDayId] = useState<number>(0);
+  const [dayId, setDayId] = useState(0);
   const [dirty, setDirty] = useState(false);
-  useEffect(() => {
-    if (members.length && !members.some((m) => m.member_id === memberId))
-      setMemberId(members[0].member_id);
-  }, [members, memberId]);
-  useEffect(() => {
-    if (!data || !memberId) return;
-    setSelected(
-      new Set(
-        data.availabilities
-          .filter((a) => a.member_id === memberId)
-          .map((a) => a.time_slot_id),
-      ),
-    );
-    setCoworkers(
-      new Set(
-        data.preferredCoworkers
-          .filter((p) => p.member_id === memberId)
-          .map((p) => p.preferred_member_id),
-      ),
-    );
-    setDirty(false);
-  }, [data, memberId]);
+  const [error, setError] = useState("");
+  const [justSubmitted, setJustSubmitted] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const recruitment = data?.recruitments.find(
+    (item) => item.recruitment_id === recruitmentId,
+  );
+  const departments = useMemo(
+    () =>
+      data?.departments.filter(
+        (item) => item.recruitment_id === recruitmentId,
+      ) || [],
+    [data, recruitmentId],
+  );
+  const members = useMemo(
+    () =>
+      data?.members.filter((item) => item.recruitment_id === recruitmentId) ||
+      [],
+    [data, recruitmentId],
+  );
   const days = useMemo(
     () =>
       data?.days
-        .filter((d) => d.recruitment_id === recruitmentId)
+        .filter((item) => item.recruitment_id === recruitmentId)
         .sort((a, b) => a.date.localeCompare(b.date)) || [],
     [data, recruitmentId],
   );
+
   useEffect(() => {
-    if (days.length && !days.some((d) => d.day_id === dayId))
+    if (days.length && !days.some((item) => item.day_id === dayId))
       setDayId(days[0].day_id);
   }, [days, dayId]);
+  useEffect(() => {
+    if (!editToken) {
+      setEditState("new");
+      setEditingMemberId(null);
+      return;
+    }
+    let active = true;
+    setEditState("loading");
+    void shiftService
+      .getParticipantSubmission(recruitmentId, editToken)
+      .then((submission) => {
+        if (!active) return;
+        setEditingMemberId(submission.member.member_id);
+        setName(submission.member.name);
+        setDepartmentId(submission.member.department_id);
+        setSelected(new Set(submission.time_slot_ids));
+        setCoworkers(new Set(submission.preferred_member_ids));
+        setDirty(false);
+        setError("");
+        setEditState("verified");
+      })
+      .catch(() => {
+        if (active) setEditState("invalid");
+      });
+    return () => {
+      active = false;
+    };
+  }, [recruitmentId, editToken]);
+
   if (!data || !recruitment)
     return <div className="page-container">募集が見つかりません。</div>;
-  const day = days.find((d) => d.day_id === dayId);
+  const day = days.find((item) => item.day_id === dayId);
   const slots = day ? slotsForDay(day, data.timeSlots) : [];
   const canSubmit =
     recruitment.status === "OPEN" &&
     new Date(recruitment.deadline).getTime() >= Date.now();
+  const editUnavailable = !!editToken && editState !== "verified";
+  const selectedCount = data.timeSlots.filter(
+    (item) =>
+      item.recruitment_id === recruitmentId && selected.has(item.time_slot_id),
+  ).length;
+  const privateLink = `${window.location.origin}/recruitments/${recruitmentId}/availability?edit=${encodeURIComponent(editToken)}`;
+
   const toggle = (ids: number[]) => {
     const next = new Set(selected);
     if (ids.length === 2 && recruitment.slot_minutes === 30) {
@@ -94,10 +130,14 @@ export function AvailabilityPage() {
       }
       if (state === 1) next.add(a);
       if (state === 2) next.add(b);
-    } else for (const id of ids) next.has(id) ? next.delete(id) : next.add(id);
+    } else
+      for (const slotId of ids)
+        next.has(slotId) ? next.delete(slotId) : next.add(slotId);
     setSelected(next);
     setDirty(true);
+    setJustSubmitted(false);
   };
+
   const blocks: TimeSlot[][] = [];
   if (recruitment.slot_minutes === 30) {
     for (let i = 0; i < slots.length; i++) {
@@ -113,131 +153,194 @@ export function AvailabilityPage() {
       } else blocks.push([current]);
     }
   } else for (const slot of slots) blocks.push([slot]);
-  const count = data.timeSlots.filter(
-    (s) => s.recruitment_id === recruitmentId && selected.has(s.time_slot_id),
-  ).length;
+
   const submit = async () => {
-    const saved = await run(
+    setError("");
+    if (!name.trim()) return setError("名前を入力してください。");
+    if (!departmentId) return setError("所属部署を選択してください。");
+    if (!selectedCount) return setError("勤務できる時間を選択してください。");
+    if (editUnavailable) return;
+    const result = await run(
       () =>
-        shiftService.submitAvailability(recruitmentId, {
-          member_id: memberId,
+        shiftService.submitParticipantAvailability(recruitmentId, {
+          name,
+          department_id: departmentId,
           time_slot_ids: [...selected],
           preferred_member_ids: [...coworkers],
+          edit_token: editToken || undefined,
         }),
-      "勤務希望を保存しました。",
+      editToken ? "勤務希望を更新しました。" : "勤務希望を提出しました。",
     );
-    if (saved !== undefined) setDirty(false);
+    if (!result) return;
+    setEditingMemberId(result.member.member_id);
+    setDirty(false);
+    setJustSubmitted(true);
+    setCopied(false);
+    if (!editToken) setParams({ edit: result.edit_token }, { replace: true });
   };
+
+  const copyPrivateLink = async () => {
+    try {
+      await navigator.clipboard.writeText(privateLink);
+      setCopied(true);
+    } catch {
+      setError("リンクを選択してコピーしてください。");
+    }
+  };
+
   return (
     <div className="page-container availability-page">
-      <Link to="/recruitments" className="back-link">
-        <ArrowLeft size={16} />
-        募集一覧へ戻る
-      </Link>
-      <div className="page-heading">
-        <div>
-          <div className="section-kicker">AVAILABILITY</div>
-          <h1>勤務希望を提出</h1>
-          <p>勤務できる時間をタップして選んでください。</p>
-        </div>
-        <Badge status={recruitment.status} />
+      <div className="availability-heading">
+        <span className="availability-kicker">
+          <Link2 size={15} /> 共有リンクからの勤務希望
+        </span>
+        <h1>勤務希望を入力</h1>
       </div>
       <div className="availability-layout">
         <div className="availability-main">
           <Card className="availability-intro">
-            <div className="flex-between">
-              <div>
-                <h2>{recruitment.name}</h2>
-                <p>{recruitment.description}</p>
-              </div>
-              <div className="intro-icon">
-                <CalendarDays size={24} />
-              </div>
+            <div className="availability-intro-icon">
+              <CalendarDays size={23} />
             </div>
-            <div className="deadline-line">
-              <Clock3 size={16} />
-              提出締切：{formatDateTime(recruitment.deadline)}
+            <div>
+              <strong>{recruitment.name}</strong>
+              <span>
+                <Clock3 size={15} /> 締切 {formatDateTime(recruitment.deadline)}
+              </span>
             </div>
           </Card>
           {!canSubmit && (
             <div className="warning-strip">
               <Info size={18} />
-              この募集の希望提出は締め切られています。保存はできません。
+              受付は終了しています。
             </div>
+          )}
+          {editState === "invalid" && (
+            <div className="warning-strip">
+              <LockKeyhole size={18} /> 編集リンクが無効です。
+              <button
+                onClick={() => {
+                  setParams({}, { replace: true });
+                  setName("");
+                  setDepartmentId(0);
+                  setSelected(new Set());
+                  setCoworkers(new Set());
+                }}
+              >
+                新規提出に切り替える
+              </button>
+            </div>
+          )}
+          {editState === "verified" && editToken && (
+            <Card className="edit-link-card">
+              <div className="edit-link-icon">
+                <Check size={22} />
+              </div>
+              <div className="edit-link-content">
+                <strong>
+                  {dirty
+                    ? "変更が未保存です"
+                    : justSubmitted
+                      ? "提出しました"
+                      : "編集用リンク"}
+                </strong>
+                <div className="edit-link-row">
+                  <Input
+                    value={privateLink}
+                    readOnly
+                    aria-label="編集用リンク"
+                    onFocus={(event) => event.target.select()}
+                  />
+                  <Button
+                    variant="secondary"
+                    onClick={() => void copyPrivateLink()}
+                  >
+                    <Copy size={16} />
+                    {copied ? "コピー済み" : "コピー"}
+                  </Button>
+                </div>
+              </div>
+            </Card>
           )}
           <Card className="availability-picker">
             <div className="picker-heading">
               <span className="section-number">01</span>
               <div>
-                <h2>あなたを選択</h2>
-                <p>登録済みメンバーから名前を選んでください。</p>
+                <h2>名前・所属部署</h2>
               </div>
             </div>
-            {members.length ? (
-              <Select
-                value={memberId}
-                onChange={(e) => setMemberId(Number(e.target.value))}
-                className="member-select"
-              >
-                {members.map((m) => (
-                  <option key={m.member_id} value={m.member_id}>
-                    {m.name}（
-                    {
-                      data.departments.find(
-                        (d) => d.department_id === m.department_id,
-                      )?.name
-                    }
-                    ）
-                  </option>
-                ))}
-              </Select>
-            ) : (
-              <Empty
-                icon={<UserRound />}
-                title="メンバーが登録されていません"
-                detail="管理者に登録を依頼してください。"
-              />
-            )}
+            <div className="participant-fields">
+              <label className="field">
+                <span className="field-label">名前</span>
+                <Input
+                  value={name}
+                  maxLength={100}
+                  placeholder="例：山田 花子"
+                  autoComplete="name"
+                  disabled={!canSubmit || editUnavailable}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setDirty(true);
+                    setJustSubmitted(false);
+                  }}
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">所属部署</span>
+                <Select
+                  value={departmentId || ""}
+                  disabled={!canSubmit || editUnavailable}
+                  onChange={(event) => {
+                    setDepartmentId(Number(event.target.value));
+                    setDirty(true);
+                    setJustSubmitted(false);
+                  }}
+                >
+                  <option value="">部署を選択</option>
+                  {departments.map((item) => (
+                    <option key={item.department_id} value={item.department_id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            </div>
           </Card>
           <Card className="availability-timeline">
             <div className="picker-heading">
               <span className="section-number">02</span>
               <div>
                 <h2>勤務できる時間</h2>
-                <p>
-                  {recruitment.slot_minutes === 30
-                    ? "1時間のブロックをタップして時間帯を切り替えます。"
-                    : `${recruitment.slot_minutes}分ごとにタップして選択します。`}
-                </p>
               </div>
             </div>
             <div className="day-tabs" role="tablist">
-              {days.map((d) => (
+              {days.map((item) => (
                 <button
-                  key={d.day_id}
-                  className={dayId === d.day_id ? "day-tab active" : "day-tab"}
-                  onClick={() => setDayId(d.day_id)}
+                  key={item.day_id}
+                  className={
+                    dayId === item.day_id ? "day-tab active" : "day-tab"
+                  }
+                  onClick={() => setDayId(item.day_id)}
                   role="tab"
-                  aria-selected={dayId === d.day_id}
+                  aria-selected={dayId === item.day_id}
                 >
-                  {formatDate(d.date)}
+                  {formatDate(item.date)}
                 </button>
               ))}
             </div>
             {recruitment.slot_minutes === 30 && (
               <div className="cycle-help">
-                <Info size={16} />
-                タップ順：未選択 → 1時間全部 → 前半30分 → 後半30分 → 未選択
+                <Info size={16} /> 未選択 → 全部 → 前半30分 → 後半30分
               </div>
             )}
             <div className="timeline-header">
-              <span>時間帯</span>
-              <span>勤務可能な時間</span>
+              <span>時間</span>
+              <span>選択中の時間帯</span>
             </div>
             <div className="timeline-list">
               {blocks.map((group) => {
-                const first = group[0];
-                const last = group[group.length - 1];
+                const first = group[0],
+                  last = group[group.length - 1];
                 const a = selected.has(first.time_slot_id),
                   b = group.length === 2 && selected.has(last.time_slot_id);
                 const state =
@@ -259,9 +362,11 @@ export function AvailabilityPage() {
                   <button
                     key={first.time_slot_id}
                     type="button"
-                    disabled={!canSubmit || !members.length}
+                    disabled={!canSubmit || editUnavailable}
                     className={`time-block state-${state}`}
-                    onClick={() => toggle(group.map((s) => s.time_slot_id))}
+                    onClick={() =>
+                      toggle(group.map((item) => item.time_slot_id))
+                    }
                     aria-label={`${displayTime(first.start_time)}から${end}、${state === "full" ? "全部選択" : state === "first" ? "前半を選択" : state === "second" ? "後半を選択" : "未選択"}`}
                   >
                     <span className="block-time">
@@ -295,81 +400,99 @@ export function AvailabilityPage() {
               <span className="section-number">03</span>
               <div>
                 <h2>一緒に働きたい人</h2>
-                <p>任意で選択できます。配置の確約ではありません。</p>
               </div>
             </div>
             <div className="coworker-list">
               {members
-                .filter((m) => m.member_id !== memberId)
-                .map((m) => (
-                  <label className="coworker-item" key={m.member_id}>
-                    <input
-                      type="checkbox"
-                      disabled={!canSubmit}
-                      checked={coworkers.has(m.member_id)}
-                      onChange={() => {
-                        const next = new Set(coworkers);
-                        next.has(m.member_id)
-                          ? next.delete(m.member_id)
-                          : next.add(m.member_id);
-                        setCoworkers(next);
-                        setDirty(true);
-                      }}
-                    />
-                    <span className="avatar avatar-1">
-                      {m.name.slice(0, 1)}
-                    </span>
-                    <span>
-                      {m.name}
-                      <small>
-                        {
-                          data.departments.find(
-                            (d) => d.department_id === m.department_id,
-                          )?.name
+                .filter((item) => item.member_id !== editingMemberId)
+                .map((item) => {
+                  const department = departments.find(
+                    (entry) => entry.department_id === item.department_id,
+                  );
+                  return (
+                    <label className="coworker-item" key={item.member_id}>
+                      <input
+                        type="checkbox"
+                        disabled={!canSubmit || editUnavailable}
+                        checked={coworkers.has(item.member_id)}
+                        onChange={() => {
+                          const next = new Set(coworkers);
+                          next.has(item.member_id)
+                            ? next.delete(item.member_id)
+                            : next.add(item.member_id);
+                          setCoworkers(next);
+                          setDirty(true);
+                          setJustSubmitted(false);
+                        }}
+                      />
+                      <span className="avatar avatar-1">
+                        {item.name.slice(0, 1)}
+                      </span>
+                      <span>
+                        {item.name}
+                        <small>
+                          {department?.name} · #{item.member_id}
+                        </small>
+                      </span>
+                      <Heart
+                        size={17}
+                        className={
+                          coworkers.has(item.member_id) ? "heart-on" : ""
                         }
-                      </small>
-                    </span>
-                    <Heart
-                      size={16}
-                      className={coworkers.has(m.member_id) ? "heart-on" : ""}
-                    />
-                  </label>
-                ))}
+                      />
+                    </label>
+                  );
+                })}
             </div>
+            {!members.filter((item) => item.member_id !== editingMemberId)
+              .length && (
+              <p className="muted small">ほかのメンバーはまだいません。</p>
+            )}
           </Card>
         </div>
         <aside className="availability-aside">
           <Card className="summary-card">
-            <h3>提出内容</h3>
+            <div className="picker-heading">
+              <span className="section-number">04</span>
+              <div>
+                <h2>提出する</h2>
+              </div>
+            </div>
             <div className="summary-stat">
-              <span>選択中の時間枠</span>
+              <span>勤務可能</span>
               <strong>
-                {count}
+                {selectedCount}
                 <small>枠</small>
               </strong>
             </div>
             <div className="summary-stat">
-              <span>希望する同僚</span>
+              <span>同僚希望</span>
               <strong>
                 {coworkers.size}
                 <small>人</small>
               </strong>
             </div>
             <div className="summary-divider" />
-            <p>
-              {dirty
-                ? "変更はまだ保存されていません。"
-                : "保存済みの希望を表示しています。"}
-            </p>
+            {error && (
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+            )}
             <Button
               onClick={() => void submit()}
-              disabled={!members.length || !canSubmit}
+              disabled={!canSubmit || editUnavailable}
               className="full-width"
             >
               <Send size={17} />
-              希望を保存する
+              {editToken ? "変更を保存" : "勤務希望を提出"}
             </Button>
-            <small>締切まで何度でも変更できます。</small>
+            <small>
+              {editToken
+                ? dirty
+                  ? "変更は未保存です"
+                  : "保存済み"
+                : "初回提出後に編集用リンクを発行します"}
+            </small>
           </Card>
         </aside>
       </div>

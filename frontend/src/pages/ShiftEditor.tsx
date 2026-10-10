@@ -184,9 +184,7 @@ export function ShiftEditor() {
     <div className="page-container shift-page">
       <div className="page-heading with-action">
         <div>
-          <div className="section-kicker">SHIFT PLANNING</div>
           <h1>シフト作成・管理</h1>
-          <p>希望と必要人数を見ながら、最適なシフトに調整しましょう。</p>
         </div>
         <div className="button-group">
           <Button
@@ -292,10 +290,6 @@ export function ShiftEditor() {
           <CircleAlert size={17} />
           警告 <strong>{warningCount}</strong> 件
         </span>
-        <span>
-          <Info size={17} />
-          希望外も配置可能・警告で表示
-        </span>
       </div>
       {!recruitment || !day || !departments.length ? (
         <Empty
@@ -313,7 +307,6 @@ export function ShiftEditor() {
                 {recruitment.slot_minutes}分刻み
               </p>
             </div>
-            <span className="table-tip">セルをクリックして配置を編集</span>
           </div>
           <div className="shift-table-scroll">
             <table className="shift-table">
@@ -400,7 +393,7 @@ export function ShiftEditor() {
                             </button>
                             <div className="cell-bottom">
                               <label title="必要人数">
-                                人数{" "}
+                                必要人数{" "}
                                 <input
                                   type="number"
                                   min="0"
@@ -417,7 +410,7 @@ export function ShiftEditor() {
                                 />
                               </label>
                               <label title="必要リーダー数">
-                                L{" "}
+                                リーダー数{" "}
                                 <input
                                   type="number"
                                   min="0"
@@ -469,7 +462,6 @@ export function ShiftEditor() {
           >
             <div className="flex-between">
               <div>
-                <div className="section-kicker">MANUAL ASSIGNMENT</div>
                 <h2>配置を編集</h2>
                 <p>
                   {

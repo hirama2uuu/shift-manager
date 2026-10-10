@@ -102,7 +102,6 @@ export function RecruitmentForm() {
       </Link>
       <div className="page-heading">
         <div>
-          <div className="section-kicker">RECRUITMENT SETUP</div>
           <h1>{editing ? "募集を編集" : "新しい募集を作成"}</h1>
           <p>開催日や部署を設定して、参加者の勤務希望を集めましょう。</p>
         </div>

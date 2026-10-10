@@ -1,10 +1,12 @@
 import type {
   Assignment,
   AssignmentUpdate,
-  AvailabilitySubmission,
   GenerateResult,
   Member,
   MemberInput,
+  ParticipantSubmission,
+  ParticipantSubmissionInput,
+  ParticipantSubmissionResult,
   RecruitmentInput,
   RequirementUpdate,
   ShiftRecruitment,
@@ -15,6 +17,12 @@ import { createSeed } from "../mock/seed";
 import { toMinutes, toTime } from "../utils";
 
 const KEY = "shiftly-demo-v1";
+const EDIT_KEY = "shiftly-demo-edit-links-v1";
+type EditTokenRecord = {
+  token: string;
+  recruitment_id: number;
+  member_id: number;
+};
 const copy = <T>(value: T): T => structuredClone(value);
 const nextId = <T, K extends keyof T>(items: T[], key: K) =>
   Math.max(0, ...items.map((item) => Number(item[key]) || 0)) + 1;
@@ -22,6 +30,7 @@ const emailId = (label: string) => label.trim().toLowerCase();
 
 class MockShiftService implements ShiftService {
   private data: StoreData;
+  private editTokens: EditTokenRecord[];
 
   constructor() {
     try {
@@ -30,10 +39,16 @@ class MockShiftService implements ShiftService {
     } catch {
       this.data = createSeed();
     }
+    try {
+      this.editTokens = JSON.parse(localStorage.getItem(EDIT_KEY) || "[]");
+    } catch {
+      this.editTokens = [];
+    }
   }
 
   private persist() {
     localStorage.setItem(KEY, JSON.stringify(this.data));
+    localStorage.setItem(EDIT_KEY, JSON.stringify(this.editTokens));
   }
   async getSnapshot() {
     return copy(this.data);
@@ -104,6 +119,9 @@ class MockShiftService implements ShiftService {
     );
     this.data.members = this.data.members.filter(
       (m) => !removedMemberIds.has(m.member_id),
+    );
+    this.editTokens = this.editTokens.filter(
+      (record) => !removedMemberIds.has(record.member_id),
     );
     this.data.preferredCoworkers = this.data.preferredCoworkers.filter(
       (p) =>
@@ -207,6 +225,9 @@ class MockShiftService implements ShiftService {
     this.data.recruitments = this.data.recruitments.filter(
       (r) => r.recruitment_id !== id,
     );
+    this.editTokens = this.editTokens.filter(
+      (record) => record.recruitment_id !== id,
+    );
     this.data.admins = this.data.admins.filter((a) => a.recruitment_id !== id);
     this.data.departments = this.data.departments.filter(
       (d) => d.recruitment_id !== id,
@@ -274,6 +295,9 @@ class MockShiftService implements ShiftService {
     return copy(member);
   }
   async deleteMember(memberId: number) {
+    this.editTokens = this.editTokens.filter(
+      (record) => record.member_id !== memberId,
+    );
     this.data.members = this.data.members.filter(
       (m) => m.member_id !== memberId,
     );
@@ -288,54 +312,140 @@ class MockShiftService implements ShiftService {
     );
     this.persist();
   }
-  async submitAvailability(
+  async getParticipantSubmission(
     recruitmentId: number,
-    input: AvailabilitySubmission,
-  ) {
-    const member = this.data.members.find(
-      (m) =>
-        m.member_id === input.member_id && m.recruitment_id === recruitmentId,
+    editToken: string,
+  ): Promise<ParticipantSubmission> {
+    const record = this.editTokens.find(
+      (item) =>
+        item.token === editToken && item.recruitment_id === recruitmentId,
     );
-    if (!member) throw new Error("メンバーが見つかりません。");
+    const member = this.data.members.find(
+      (item) =>
+        item.member_id === record?.member_id &&
+        item.recruitment_id === recruitmentId,
+    );
+    if (!member)
+      throw new Error("編集用リンクが無効です。管理者に確認してください。");
+    return copy({
+      member,
+      time_slot_ids: this.data.availabilities
+        .filter((item) => item.member_id === member.member_id)
+        .map((item) => item.time_slot_id),
+      preferred_member_ids: this.data.preferredCoworkers
+        .filter((item) => item.member_id === member.member_id)
+        .map((item) => item.preferred_member_id),
+    });
+  }
+
+  async submitParticipantAvailability(
+    recruitmentId: number,
+    input: ParticipantSubmissionInput,
+  ): Promise<ParticipantSubmissionResult> {
+    const recruitment = this.data.recruitments.find(
+      (item) => item.recruitment_id === recruitmentId,
+    );
+    if (
+      !recruitment ||
+      recruitment.status !== "OPEN" ||
+      new Date(recruitment.deadline).getTime() < Date.now()
+    )
+      throw new Error("この募集は勤務希望を受け付けていません。");
+    const name = input.name.trim();
+    if (!name || name.length > 100)
+      throw new Error("名前を入力してください（100文字以内）。");
+    if (
+      !this.data.departments.some(
+        (item) =>
+          item.recruitment_id === recruitmentId &&
+          item.department_id === input.department_id,
+      )
+    )
+      throw new Error("所属部署を選択してください。");
     const validSlots = new Set(
       this.data.timeSlots
         .filter((s) => s.recruitment_id === recruitmentId)
         .map((s) => s.time_slot_id),
     );
+    const time_slot_ids = [...new Set(input.time_slot_ids)];
+    if (
+      !time_slot_ids.length ||
+      time_slot_ids.some((id) => !validSlots.has(id))
+    )
+      throw new Error("勤務できる時間を1枠以上選択してください。");
+    const record = input.edit_token
+      ? this.editTokens.find(
+          (item) =>
+            item.token === input.edit_token &&
+            item.recruitment_id === recruitmentId,
+        )
+      : undefined;
+    if (input.edit_token && !record)
+      throw new Error("編集用リンクが無効です。");
+    const existing = record
+      ? this.data.members.find(
+          (item) =>
+            item.member_id === record.member_id &&
+            item.recruitment_id === recruitmentId,
+        )
+      : undefined;
+    if (record && !existing)
+      throw new Error("編集対象のメンバーが見つかりません。");
+    const member: Member = existing
+      ? { ...existing, name, department_id: input.department_id }
+      : {
+          member_id: nextId(this.data.members, "member_id"),
+          recruitment_id: recruitmentId,
+          department_id: input.department_id,
+          name,
+          role: "GENERAL",
+        };
     const validMembers = new Set(
       this.data.members
         .filter(
           (m) =>
             m.recruitment_id === recruitmentId &&
-            m.member_id !== input.member_id,
+            m.member_id !== member.member_id,
         )
         .map((m) => m.member_id),
     );
+    const preferred_member_ids = [...new Set(input.preferred_member_ids)];
+    if (preferred_member_ids.some((id) => !validMembers.has(id)))
+      throw new Error("一緒に働きたいメンバーを確認してください。");
+    this.data.members = existing
+      ? this.data.members.map((item) =>
+          item.member_id === member.member_id ? member : item,
+        )
+      : [...this.data.members, member];
     this.data.availabilities = [
       ...this.data.availabilities.filter(
-        (a) => a.member_id !== input.member_id,
+        (a) => a.member_id !== member.member_id,
       ),
-      ...[...new Set(input.time_slot_ids)]
-        .filter((id) => validSlots.has(id))
-        .map((time_slot_id) => ({
-          member_id: input.member_id,
-          time_slot_id,
-          recruitment_id: recruitmentId,
-        })),
+      ...time_slot_ids.map((time_slot_id) => ({
+        member_id: member.member_id,
+        time_slot_id,
+        recruitment_id: recruitmentId,
+      })),
     ];
     this.data.preferredCoworkers = [
       ...this.data.preferredCoworkers.filter(
-        (p) => p.member_id !== input.member_id,
+        (p) => p.member_id !== member.member_id,
       ),
-      ...[...new Set(input.preferred_member_ids)]
-        .filter((id) => validMembers.has(id))
-        .map((preferred_member_id) => ({
-          member_id: input.member_id,
-          preferred_member_id,
-          recruitment_id: recruitmentId,
-        })),
+      ...preferred_member_ids.map((preferred_member_id) => ({
+        member_id: member.member_id,
+        preferred_member_id,
+        recruitment_id: recruitmentId,
+      })),
     ];
+    const edit_token = record?.token ?? crypto.randomUUID();
+    if (!record)
+      this.editTokens.push({
+        token: edit_token,
+        recruitment_id: recruitmentId,
+        member_id: member.member_id,
+      });
     this.persist();
+    return copy({ member, time_slot_ids, preferred_member_ids, edit_token });
   }
   async updateRequirement(input: RequirementUpdate) {
     if (

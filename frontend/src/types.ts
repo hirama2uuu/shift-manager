@@ -107,10 +107,21 @@ export interface AdminDisplay {
 }
 
 /** Proposed REST payloads; the Spring Boot API can map these to its own DTOs. */
-export interface AvailabilitySubmission {
-  member_id: number;
+/** Mock participant workflow. The edit token is independent of a person's name. */
+export interface ParticipantSubmissionInput {
+  name: string;
+  department_id: number;
   time_slot_ids: number[];
   preferred_member_ids: number[];
+  edit_token?: string;
+}
+export interface ParticipantSubmission {
+  member: Member;
+  time_slot_ids: number[];
+  preferred_member_ids: number[];
+}
+export interface ParticipantSubmissionResult extends ParticipantSubmission {
+  edit_token: string;
 }
 export interface RequirementUpdate {
   work_slot_id: number;
@@ -135,10 +146,14 @@ export interface ShiftService {
   removeAdmin(recruitmentId: number, userId: string): Promise<void>;
   saveMember(input: MemberInput): Promise<Member>;
   deleteMember(memberId: number): Promise<void>;
-  submitAvailability(
+  getParticipantSubmission(
     recruitmentId: number,
-    input: AvailabilitySubmission,
-  ): Promise<void>;
+    editToken: string,
+  ): Promise<ParticipantSubmission>;
+  submitParticipantAvailability(
+    recruitmentId: number,
+    input: ParticipantSubmissionInput,
+  ): Promise<ParticipantSubmissionResult>;
   updateRequirement(input: RequirementUpdate): Promise<void>;
   setAssignment(input: AssignmentUpdate): Promise<void>;
   generatePreview(recruitmentId: number): Promise<GenerateResult>;

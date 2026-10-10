@@ -56,12 +56,10 @@ export function Members() {
     if (saved) setOpen(false);
   };
   return (
-    <div className="page-container">
+    <div className="page-container members-page">
       <div className="page-heading with-action">
         <div>
-          <div className="section-kicker">TEAM MANAGEMENT</div>
           <h1>メンバー管理</h1>
-          <p>所属部署と役割を整理して、シフトの準備をしましょう。</p>
         </div>
         <Button onClick={() => showForm()} disabled={!departments.length}>
           <Plus size={18} />
@@ -110,7 +108,6 @@ export function Members() {
       <div className="section-row">
         <div>
           <h2>メンバー一覧</h2>
-          <p>所属部署に関係なく、勤務時は他部署へ配置できます。</p>
         </div>
         <span className="muted small">{members.length}人を表示</span>
       </div>
@@ -170,6 +167,7 @@ export function Members() {
                             onClick={() => showForm(m)}
                           >
                             <Edit3 size={17} />
+                            <span>編集</span>
                           </button>
                           <button
                             className="icon-button danger"
@@ -187,6 +185,7 @@ export function Members() {
                             }}
                           >
                             <Trash2 size={17} />
+                            <span>削除</span>
                           </button>
                         </div>
                       </td>
@@ -225,7 +224,6 @@ export function Members() {
                 <h2>
                   {editing.member_id ? "メンバーを編集" : "メンバーを追加"}
                 </h2>
-                <p>名前、所属部署、役割を入力してください。</p>
               </div>
             </div>
             <form onSubmit={save} className="form-fields">

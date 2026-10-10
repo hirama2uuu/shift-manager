@@ -11,9 +11,7 @@ export function Recruitments() {
     <div className="page-container narrow">
       <div className="page-heading">
         <div>
-          <div className="section-kicker">FOR PARTICIPANTS</div>
-          <h1>参加できる募集</h1>
-          <p>募集を選んで勤務希望を提出しましょう。ログインは不要です。</p>
+          <h1>デモ募集</h1>
         </div>
       </div>
       <div className="recruitment-grid">
