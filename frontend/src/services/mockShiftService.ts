@@ -1,5 +1,6 @@
 import type {
   Assignment,
+  AssignmentMove,
   AssignmentUpdate,
   GenerateResult,
   Member,
@@ -487,6 +488,76 @@ class MockShiftService implements ShiftService {
         work_slot_id: work.work_slot_id,
         time_slot_id: work.time_slot_id,
         recruitment_id: work.recruitment_id,
+      });
+    this.persist();
+  }
+  async moveAssignment(input: AssignmentMove) {
+    const member = this.data.members.find(
+      (m) => m.member_id === input.member_id,
+    );
+    const source =
+      input.from_work_slot_id === null
+        ? null
+        : this.data.workSlots.find(
+            (w) => w.work_slot_id === input.from_work_slot_id,
+          );
+    const target =
+      input.to_work_slot_id === null
+        ? null
+        : this.data.workSlots.find(
+            (w) => w.work_slot_id === input.to_work_slot_id,
+          );
+    if (
+      !member ||
+      (!source && !target) ||
+      (input.from_work_slot_id !== null && !source) ||
+      (input.to_work_slot_id !== null && !target) ||
+      [source, target].some(
+        (work) =>
+          work &&
+          (work.recruitment_id !== member.recruitment_id ||
+            work.time_slot_id !== input.time_slot_id),
+      )
+    )
+      throw new Error("配置先とメンバーを確認してください。");
+    if (
+      source &&
+      !this.data.assignments.some(
+        (a) =>
+          a.work_slot_id === source.work_slot_id &&
+          a.member_id === member.member_id,
+      )
+    )
+      throw new Error("移動元の配置が見つかりません。");
+    if (
+      !source &&
+      this.data.assignments.some(
+        (a) =>
+          a.member_id === member.member_id &&
+          a.time_slot_id === input.time_slot_id,
+      )
+    )
+      throw new Error("このメンバーは既に配置されています。");
+    this.data.assignments = this.data.assignments.filter(
+      (a) =>
+        !(
+          a.member_id === member.member_id &&
+          a.work_slot_id === source?.work_slot_id
+        ),
+    );
+    if (
+      target &&
+      !this.data.assignments.some(
+        (a) =>
+          a.member_id === member.member_id &&
+          a.work_slot_id === target.work_slot_id,
+      )
+    )
+      this.data.assignments.push({
+        member_id: member.member_id,
+        work_slot_id: target.work_slot_id,
+        time_slot_id: target.time_slot_id,
+        recruitment_id: target.recruitment_id,
       });
     this.persist();
   }

@@ -133,6 +133,12 @@ export interface AssignmentUpdate {
   member_id: number;
   assigned: boolean;
 }
+export interface AssignmentMove {
+  member_id: number;
+  time_slot_id: number;
+  from_work_slot_id: number | null;
+  to_work_slot_id: number | null;
+}
 export interface GenerateResult {
   assignments: Assignment[];
   warnings: string[];
@@ -156,6 +162,7 @@ export interface ShiftService {
   ): Promise<ParticipantSubmissionResult>;
   updateRequirement(input: RequirementUpdate): Promise<void>;
   setAssignment(input: AssignmentUpdate): Promise<void>;
+  moveAssignment(input: AssignmentMove): Promise<void>;
   generatePreview(recruitmentId: number): Promise<GenerateResult>;
   saveGenerated(
     recruitmentId: number,

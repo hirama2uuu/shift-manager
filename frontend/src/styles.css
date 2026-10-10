@@ -7,6 +7,7 @@
   background: #f7f8fc;
   font-synthesis: none;
 }
+
 * {
   box-sizing: border-box;
 }
@@ -877,7 +878,12 @@ textarea.input {
 }
 .dashboard-list {
   display: grid;
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 18px;
+}
+.dashboard-list > .empty-state {
+  grid-column: 1 / -1;
 }
 .dashboard-page {
   max-width: 1100px;
@@ -944,6 +950,18 @@ textarea.input {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
+}
+.dashboard-card-footer .button-group {
+  width: 100%;
+}
+.dashboard-card-footer .button-group .btn {
+  flex: 1;
+}
+@media (max-width: 900px) {
+  .dashboard-list {
+    grid-template-columns: 1fr;
+  }
 }
 .admin-avatars {
   display: flex;
@@ -3252,5 +3270,148 @@ body {
   .members-table .row-actions .icon-button {
     flex: 1;
     min-height: 42px;
+  }
+}
+
+/* Shift allocation: per-slot reserve and drag targets */
+.shift-table {
+  min-width: 980px;
+}
+.shift-table .reserve-col {
+  width: 220px;
+  background: #f0f9f8;
+}
+.shift-table thead .reserve-col {
+  position: sticky;
+  right: 0;
+  z-index: 4;
+  color: #14777b;
+}
+.shift-table tbody .reserve-col {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  vertical-align: top;
+  padding: 10px;
+  box-shadow: 1px 0 0 #d7e9e9;
+}
+.reserve-top {
+  color: #356d73;
+  font-size: 13px;
+  margin-bottom: 7px;
+}
+.reserve-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px;
+  min-height: 45px;
+}
+.draggable-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid #c8e9e6;
+  font: inherit;
+  font-size: 13px;
+  cursor: grab;
+  touch-action: manipulation;
+}
+.person-chip.person-leader {
+  background: #fff0cd;
+  border-color: #e8c478;
+  color: #895914;
+}
+.person-chip.person-leader b {
+  font-weight: 400;
+}
+.person-chip.person-leader.person-outside {
+  background: #ffebdc;
+  border-style: dashed;
+  border-color: #d99667;
+  color: #99572e;
+}
+.draggable-chip:active {
+  cursor: grabbing;
+}
+.draggable-chip.picked {
+  outline: 2px solid #198f92;
+  outline-offset: 2px;
+}
+.shift-table td.drop-active,
+.shift-table td.reserve-cell.drop-active {
+  background: #d9f5ef;
+  box-shadow: inset 0 0 0 2px #42b9ad;
+}
+.cell-drop-button {
+  border: 1px solid #c8e2e3;
+  border-radius: 7px;
+  background: #fff;
+  color: #217d83;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.cell-drop-button.ready {
+  background: #0f8286;
+  border-color: #0f8286;
+  color: #fff;
+}
+.reserve-cell .cell-drop-button {
+  margin-top: 7px;
+}
+.leader-list {
+  display: grid;
+  gap: 7px;
+  max-height: 55vh;
+  overflow: auto;
+  margin: 18px 0;
+}
+.leader-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid #d7e9e9;
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+.leader-row span {
+  display: grid;
+  gap: 3px;
+}
+.leader-row small {
+  color: #6a8790;
+}
+.leader-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 120px;
+  justify-content: center;
+  padding: 8px;
+  border: 1px solid #bddcdd;
+  border-radius: 8px;
+  background: #fff;
+  color: #426f78;
+  font-weight: 700;
+  cursor: pointer;
+}
+.leader-toggle.active {
+  background: #dff5ef;
+  border-color: #78c9b9;
+  color: #11776d;
+}
+@media (max-width: 760px) {
+  .shift-table {
+    min-width: 650px;
+  }
+  .shift-table .reserve-col {
+    width: 160px;
+  }
+  .shift-table thead .reserve-col,
+  .shift-table tbody .reserve-col {
+    position: static;
   }
 }

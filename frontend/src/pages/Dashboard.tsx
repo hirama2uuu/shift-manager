@@ -71,7 +71,6 @@ export function Dashboard() {
                       <h3>{r.name}</h3>
                       <Badge status={r.status} />
                     </div>
-                    <p>{r.description || "説明はありません"}</p>
                     <div className="dash-meta">
                       <span>
                         <CalendarDays size={15} />
