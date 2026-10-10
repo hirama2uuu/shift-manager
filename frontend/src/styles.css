@@ -882,6 +882,10 @@ textarea.input {
   align-items: start;
   gap: 18px;
 }
+.dashboard-list:not(:has(.admin-panel, .share-panel)) {
+  grid-auto-rows: 1fr;
+  align-items: stretch;
+}
 .dashboard-list > .empty-state {
   grid-column: 1 / -1;
 }
@@ -893,12 +897,16 @@ textarea.input {
 }
 .dashboard-card {
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 240px;
 }
 .dashboard-card-main {
   padding: 20px;
   display: flex;
   gap: 16px;
   align-items: flex-start;
+  flex: 1;
 }
 .dashboard-card-icon {
   width: 44px;
@@ -944,6 +952,7 @@ textarea.input {
   color: #8e94a6;
 }
 .dashboard-card-footer {
+  margin-top: auto;
   padding: 12px 20px;
   border-top: 1px solid #f0f1f5;
   display: flex;
