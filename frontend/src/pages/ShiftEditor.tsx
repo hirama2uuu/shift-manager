@@ -387,6 +387,9 @@ export function ShiftEditor() {
                   const reserve = members
                     .filter(
                       (member) =>
+                        available.has(
+                          `${member.member_id}:${slot.time_slot_id}`,
+                        ) &&
                         !assignments.some(
                           (a) =>
                             a.member_id === member.member_id &&
@@ -395,14 +398,6 @@ export function ShiftEditor() {
                     )
                     .sort(
                       (a, b) =>
-                        Number(
-                          available.has(`${b.member_id}:${slot.time_slot_id}`),
-                        ) -
-                          Number(
-                            available.has(
-                              `${a.member_id}:${slot.time_slot_id}`,
-                            ),
-                          ) ||
                         Number(b.role === "LEADER") -
                           Number(a.role === "LEADER") ||
                         a.member_id - b.member_id,
@@ -619,9 +614,6 @@ export function ShiftEditor() {
                               timeSlotId: slot.time_slot_id,
                               fromWorkSlotId: null,
                             };
-                            const isAvailable = available.has(
-                              `${member.member_id}:${slot.time_slot_id}`,
-                            );
                             const selected =
                               pickedMember?.memberId === person.memberId &&
                               pickedMember.timeSlotId === person.timeSlotId &&
@@ -631,7 +623,7 @@ export function ShiftEditor() {
                                 type="button"
                                 draggable
                                 key={member.member_id}
-                                className={`person-chip draggable-chip ${member.role === "LEADER" ? "person-leader" : ""} ${!isAvailable ? "person-outside" : ""} ${selected ? "picked" : ""}`}
+                                className={`person-chip draggable-chip ${member.role === "LEADER" ? "person-leader" : ""} ${selected ? "picked" : ""}`}
                                 onClick={() => pick(person)}
                                 onDragStart={(event) => {
                                   event.dataTransfer.effectAllowed = "move";
@@ -646,7 +638,7 @@ export function ShiftEditor() {
                                   setDropTarget(null);
                                 }}
                                 aria-pressed={selected}
-                                title={isAvailable ? "勤務希望あり" : "希望外"}
+                                title="勤務希望あり"
                               >
                                 <GripVertical size={13} aria-hidden="true" />
                                 {member.name}
