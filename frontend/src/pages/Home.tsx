@@ -32,7 +32,7 @@ export function Home() {
             </Link>
           </section>
         </div>
-        <small>デモ版 · データはこのブラウザに保存されます</small>
+        <small>架空のデータでお試しください。入力はこのブラウザに保存されます。</small>
       </main>
     </div>
   );

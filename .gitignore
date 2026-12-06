@@ -70,6 +70,15 @@ web_modules/
 .env.*
 !.env.example
 
+# Local backend configuration and secrets
+application-local.properties
+application-local.yml
+application-local.yaml
+*.pem
+*.key
+*.p12
+*.dump
+
 # parcel-bundler cache (https://parceljs.org/)
 .cache
 .parcel-cache

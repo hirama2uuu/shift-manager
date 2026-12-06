@@ -10,7 +10,8 @@ CREATE TABLE shift_recruitments(
     created_at TIMESTAMPTZ NOT  NULL DEFAULT now(),
     status VARCHAR(100) NOT NULL,
     slot_minutes INT NOT NULL DEFAULT 30,
-    CHECK (slot_minutes > 0)
+    allow_cross_department BOOLEAN NOT NULL DEFAULT FALSE,
+    CHECK (slot_minutes > 0),
     CHECK (status IN ('OPEN', 'CLOSED', 'PUBLISHED'))
 );
 
