@@ -12,6 +12,8 @@ npm run dev
 
 表示された `http://localhost:5173/` を開いてください。型チェックは `npm run typecheck`、本番ビルドは `npm run build` です。
 
+管理者のGoogleログインを試す場合は、`.env.example` を `.env.local` にコピーし、`VITE_SUPABASE_URL` と `VITE_SUPABASE_PUBLISHABLE_KEY` にSupabaseの公開用設定を入力してください。Supabase AuthのRedirect URLsに `http://localhost:5173/admin` を登録し、`http://localhost:5173/` から「管理者ログイン」を開きます。`127.0.0.1` で開く場合は、そのURLもRedirect URLsに追加してください。Google Client Secretやservice_roleキーを `VITE_` 変数に入れないでください。
+
 ## 画面
 
 | URL                                       | 内容                                                               |
@@ -33,7 +35,7 @@ npm run dev
 - `src/services/index.ts` がサービス入口です。`readService` に公開・参加者・管理者・シフトの用途別取得メソッドを用意しました。募集一覧画面は `getPublicRecruitments()` を使用し、トップと募集一覧では全件スナップショットを読みません。他画面は移行途中で `getSnapshot()` を使います。未実装のREST APIへ自動的には切り替わりません。
 - `AppContext` は読み込み・保存中、取得失敗、再取得の状態を持ちます。保存成功後の再取得失敗は保存失敗と区別します。Mockの二重送信は共通の保存ロックで防ぎます。実API接続時には画面別の取得・競合制御を段階的に追加してください。
 - `src/services/mockShiftService.ts` はブラウザの `localStorage` に保存するMock実装です。初回に `src/mock/seed.ts` のサンプルを読み込みます。複数ブラウザ間の同期はありません。
-- デモ管理者は固定の表示状態で、Googleログインと権限確認はありません。共同管理者の文字列IDも表示用の仮値です。実DBの `recruitment_admins.user_id` にはSupabase AuthのUUIDを使ってください。
+- 管理画面入口ではSupabase AuthのGoogleログイン・セッション復元・ログアウトを扱います。管理画面の募集データと共同管理者の操作は引き続きMockです。Googleログインは募集単位の管理権限を証明しません。Spring Bootの保護APIへJWTを送る処理と、`recruitment_admins` による認可は未接続です。共同管理者の文字列IDも表示用の仮値です。
 - 管理者ダッシュボードの「参加リンク」から募集ごとのURLを共有できます。参加者の初回提出で `GENERAL` の新規メンバーを作成し、管理者のメンバー一覧にも反映します。同姓同名でも別のIDで登録し、名前の一致で既存データを開きません。
 - Mockの再編集には、初回提出後に発行されるランダムな編集用リンクが必要です。Mockは平文トークンをブラウザの `localStorage` に保存します。これは本番の認証・権限管理ではありません。実DBには `members.edit_token_hash` が追加済みです。本番はSpring Bootでトークンを発行・ハッシュ照合・再発行し、平文ハッシュや管理者権限を公開DTOに含めないでください。
 - Mock自動生成は希望時間を優先し、リーダー数と必要人数を埋める簡易方式です。同僚希望や高度な公平性の最適化は行いません。希望外の手動配置は警告して許容します。

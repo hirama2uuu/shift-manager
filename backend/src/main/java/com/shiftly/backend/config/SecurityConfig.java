@@ -53,6 +53,12 @@ public class SecurityConfig {
             );
 
 
+
+            http.csrf(csrf -> csrf.disable());
+            //csrfは本人が意図していない操作を実行させる攻撃
+            //springsecurityでは対策がデフォがオンcookie使わないなら無効化しておかないと認証エラーになる
+
+
         return http.build();
     }
 }

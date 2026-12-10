@@ -2,10 +2,12 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 import { ArrowUpRight, CalendarDays } from "lucide-react";
 import { Notice } from "./UI";
 import { useApp } from "../AppContext";
+import { useAuth } from "../AuthContext";
 
 export function Layout() {
   const location = useLocation();
   const { data, notice, clearNotice, isLoading, isSaving, loadError, refresh } = useApp();
+  const { status, busy, signOut } = useAuth();
   const admin = location.pathname.startsWith("/admin");
   const adminSubpage = admin && location.pathname !== "/admin";
   const apiPublic = location.pathname === "/recruitments" ||
@@ -26,7 +28,7 @@ export function Layout() {
           <div className="topbar-right">
             <span className="demo-pill">
               <span />
-              {apiPublic ? "API読み取り" : "デモモード"}
+              {apiPublic ? "API読み取り" : admin && status === "signedIn" ? "ログイン済み・権限未確認" : "デモモード"}
             </span>
             <Link
               to={adminSubpage ? "/admin" : admin ? "/recruitments" : "/admin"}
@@ -34,9 +36,14 @@ export function Layout() {
                 adminSubpage ? "topbar-link admin-return" : "topbar-link"
               }
             >
-              {adminSubpage ? "管理画面" : admin ? "デモ募集" : "管理画面"}
+              {adminSubpage ? "管理画面" : admin ? "募集一覧" : "管理画面"}
               <ArrowUpRight size={15} />
             </Link>
+            {admin && status === "signedIn" && (
+              <button type="button" className="topbar-link auth-signout" onClick={() => void signOut()} disabled={busy}>
+                ログアウト
+              </button>
+            )}
           </div>
         </div>
       </header>

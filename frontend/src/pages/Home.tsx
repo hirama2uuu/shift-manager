@@ -19,7 +19,7 @@ export function Home() {
             </span>
             <h2>管理者</h2>
             <Link to="/admin" className="btn btn-primary">
-              管理画面へ <ArrowRight size={17} />
+              管理者ログイン <ArrowRight size={17} />
             </Link>
           </section>
           <section className="simple-home-card">
@@ -28,11 +28,11 @@ export function Home() {
             </span>
             <h2>参加者</h2>
             <Link to="/recruitments" className="btn btn-secondary">
-              デモ募集を見る <ArrowRight size={17} />
+              募集を見る <ArrowRight size={17} />
             </Link>
           </section>
         </div>
-        <small>架空のデータでお試しください。入力はこのブラウザに保存されます。</small>
+        <small>管理画面の募集操作はこのブラウザ内のMockです。</small>
       </main>
     </div>
   );
