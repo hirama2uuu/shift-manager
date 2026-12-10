@@ -1,4 +1,4 @@
-/** Column names mirror supabase/create_tables.sql. IDs are numeric identity values. */
+/** Screen models retain the Mock store's shape. REST DTOs live in apiTypes.ts. */
 export type RecruitmentStatus = "OPEN" | "CLOSED" | "PUBLISHED";
 export type MemberRole = "GENERAL" | "LEADER";
 
@@ -10,6 +10,8 @@ export interface ShiftRecruitment {
   created_at: string;
   status: RecruitmentStatus;
   slot_minutes: number;
+  /** Legacy localStorage snapshots may omit this; the REST DTO uses allow_cross_department. */
+  allowCrossDepartment?: boolean;
 }
 export interface RecruitmentAdmin {
   user_id: string;
@@ -64,6 +66,13 @@ export interface PreferredCoworker {
   preferred_member_id: number;
   recruitment_id: number;
 }
+/** Legacy Mock shape; the DB/API column is entered_name. Never link by name alone. */
+export interface PreferredCoworkerName {
+  wish_id: number;
+  member_id: number;
+  recruitment_id: number;
+  name: string;
+}
 
 export interface StoreData {
   recruitments: ShiftRecruitment[];
@@ -76,6 +85,7 @@ export interface StoreData {
   availabilities: Availability[];
   assignments: Assignment[];
   preferredCoworkers: PreferredCoworker[];
+  preferredCoworkerNames?: PreferredCoworkerName[];
 }
 
 export interface DayInput {
@@ -91,8 +101,14 @@ export interface RecruitmentInput {
   deadline: string;
   status: RecruitmentStatus;
   slot_minutes: number;
+  allowCrossDepartment: boolean;
   days: DayInput[];
-  departments: { department_id?: number; name: string }[];
+  /** Creation-only input; copied into each new work_slots.required_members. */
+  departments: {
+    department_id?: number;
+    name: string;
+    defaultRequiredMembers?: number;
+  }[];
 }
 export interface MemberInput {
   member_id?: number;
@@ -113,12 +129,14 @@ export interface ParticipantSubmissionInput {
   department_id: number;
   time_slot_ids: number[];
   preferred_member_ids: number[];
+  preferred_names?: string[];
   edit_token?: string;
 }
 export interface ParticipantSubmission {
   member: Member;
   time_slot_ids: number[];
   preferred_member_ids: number[];
+  preferred_names: string[];
 }
 export interface ParticipantSubmissionResult extends ParticipantSubmission {
   edit_token: string;
@@ -145,6 +163,14 @@ export interface GenerateResult {
 }
 
 export interface ShiftService {
+  /** Scoped reads allow screens to migrate one at a time from getSnapshot(). */
+  getPublicRecruitments(): Promise<import("./apiTypes").PublicRecruitmentSummary[]>;
+  getParticipantRecruitment(recruitmentId: number): Promise<import("./apiTypes").ParticipantRecruitmentDetail>;
+  getAdminRecruitments(): Promise<ShiftRecruitment[]>;
+  getAdminRecruitment(recruitmentId: number): Promise<import("./apiTypes").AdminRecruitmentDetail>;
+  getAdminSchedule(recruitmentId: number): Promise<import("./apiTypes").AdminScheduleDetail>;
+  getPublishedShift(recruitmentId: number): Promise<import("./apiTypes").PublishedShiftDetail>;
+  /** Legacy Mock bridge. Remove only after every screen uses scoped reads. */
   getSnapshot(): Promise<StoreData>;
   saveRecruitment(input: RecruitmentInput): Promise<ShiftRecruitment>;
   deleteRecruitment(id: number): Promise<void>;
@@ -160,6 +186,7 @@ export interface ShiftService {
     recruitmentId: number,
     input: ParticipantSubmissionInput,
   ): Promise<ParticipantSubmissionResult>;
+  resolvePreferredCoworkerName(wishId: number, targetMemberId: number): Promise<void>;
   updateRequirement(input: RequirementUpdate): Promise<void>;
   setAssignment(input: AssignmentUpdate): Promise<void>;
   moveAssignment(input: AssignmentMove): Promise<void>;
@@ -170,3 +197,14 @@ export interface ShiftService {
   ): Promise<void>;
   publish(recruitmentId: number): Promise<void>;
 }
+
+export type ScopedReadService = Pick<
+  ShiftService,
+  | "getPublicRecruitments"
+  | "getParticipantRecruitment"
+  | "getAdminRecruitments"
+  | "getAdminRecruitment"
+  | "getAdminSchedule"
+  | "getPublishedShift"
+  | "getParticipantSubmission"
+>;

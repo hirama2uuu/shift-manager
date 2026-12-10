@@ -205,6 +205,8 @@ export function createSeed(): StoreData {
     assignments,
     preferredCoworkers: [
       { member_id: 1, preferred_member_id: 2, recruitment_id: 1 },
+      { member_id: 2, preferred_member_id: 1, recruitment_id: 1 },
+      { member_id: 3, preferred_member_id: 4, recruitment_id: 1 },
     ],
   };
 }

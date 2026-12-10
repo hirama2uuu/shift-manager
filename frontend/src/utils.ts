@@ -1,4 +1,9 @@
-import type { EventDay, TimeSlot } from "./types";
+import type { EventDay, ShiftRecruitment, TimeSlot } from "./types";
+
+/** Older Mock snapshots predate this setting and retain their previous behavior. */
+export const allowsCrossDepartment = (
+  recruitment: Pick<ShiftRecruitment, "allowCrossDepartment">,
+) => recruitment.allowCrossDepartment ?? true;
 
 export const toMinutes = (time: string) => {
   const [h, m] = time.slice(0, 5).split(":").map(Number);

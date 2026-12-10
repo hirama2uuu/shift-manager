@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CalendarPlus, Info, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Plus, Trash2 } from "lucide-react";
 import { useApp } from "../AppContext";
 import { shiftService } from "../services";
 import { Button, Card, Field, Input, Select, Textarea } from "../components/UI";
 import type { DayInput, RecruitmentInput } from "../types";
+import { allowsCrossDepartment } from "../utils";
 
 const localDatetime = (iso: string) =>
   new Date(new Date(iso).getTime() + 9 * 3600000).toISOString().slice(0, 16);
@@ -16,8 +17,9 @@ const blank = (): RecruitmentInput => ({
   deadline: "",
   status: "OPEN",
   slot_minutes: 30,
+  allowCrossDepartment: false,
   days: [{ date: today(), start_time: "09:00", end_time: "17:00" }],
-  departments: [{ name: "" }],
+  departments: [{ name: "", defaultRequiredMembers: 2 }],
 });
 
 export function RecruitmentForm() {
@@ -30,8 +32,17 @@ export function RecruitmentForm() {
   );
   const [form, setForm] = useState<RecruitmentInput>(blank);
   const [error, setError] = useState("");
+  const initializedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (editing && existing && data)
+    const formKey = editing ? `edit:${id}` : "new";
+    if (initializedFor.current === formKey) return;
+    if (!editing) {
+      initializedFor.current = formKey;
+      setForm(blank());
+      return;
+    }
+    if (existing && data) {
+      initializedFor.current = formKey;
       setForm({
         recruitment_id: existing.recruitment_id,
         name: existing.name,
@@ -39,6 +50,7 @@ export function RecruitmentForm() {
         deadline: localDatetime(existing.deadline),
         status: existing.status,
         slot_minutes: existing.slot_minutes,
+        allowCrossDepartment: allowsCrossDepartment(existing),
         days: data.days
           .filter((d) => d.recruitment_id === existing.recruitment_id)
           .map((d) => ({
@@ -51,7 +63,8 @@ export function RecruitmentForm() {
           .filter((d) => d.recruitment_id === existing.recruitment_id)
           .map((d) => ({ department_id: d.department_id, name: d.name })),
       });
-  }, [editing, existing, data]);
+    }
+  }, [editing, id, existing, data]);
   if (!data) return null;
   if (editing && !existing)
     return <div className="page-container">募集が見つかりません。</div>;
@@ -67,7 +80,14 @@ export function RecruitmentForm() {
       !form.name.trim() ||
       !form.deadline ||
       form.days.some((d) => !d.date || d.start_time >= d.end_time) ||
-      form.departments.some((d) => !d.name.trim())
+      form.departments.some(
+        (d) =>
+          !d.name.trim() ||
+          (!editing &&
+            (d.defaultRequiredMembers === undefined ||
+              !Number.isInteger(d.defaultRequiredMembers) ||
+              (d.defaultRequiredMembers ?? -1) < 0)),
+      )
     ) {
       setError("必須項目と開催日時を確認してください。");
       return;
@@ -276,7 +296,7 @@ export function RecruitmentForm() {
           </div>
           <div className="form-fields">
             {form.departments.map((dept, index) => (
-              <div className="inline-form" key={index}>
+              <div className="inline-form department-row" key={index}>
                 <Input
                   value={dept.name}
                   maxLength={100}
@@ -290,6 +310,27 @@ export function RecruitmentForm() {
                     }))
                   }
                 />
+                {!editing && (
+                  <label className="department-default-field">
+                    <span>必要人数の初期値</span>
+                    <Input
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={dept.defaultRequiredMembers ?? 2}
+                      onChange={(e) =>
+                        setForm((v) => ({
+                          ...v,
+                          departments: v.departments.map((d, i) =>
+                            i === index
+                              ? { ...d, defaultRequiredMembers: Number(e.target.value) }
+                              : d,
+                          ),
+                        }))
+                      }
+                    />
+                  </label>
+                )}
                 {form.departments.length > 1 && (
                   <button
                     type="button"
@@ -316,17 +357,34 @@ export function RecruitmentForm() {
               onClick={() =>
                 setForm((v) => ({
                   ...v,
-                  departments: [...v.departments, { name: "" }],
+                  departments: [
+                    ...v.departments,
+                    { name: "", defaultRequiredMembers: 2 },
+                  ],
                 }))
               }
             >
               <Plus size={17} />
               部署を追加
             </Button>
-            <div className="info-strip">
-              <Info size={17} />
-              メンバーは1つの部署に所属しますが、シフトでは他部署にも配置できます。
-            </div>
+            <Field
+              label="所属部署以外への配置を許可する"
+              hint={editing ? "作成後は変更できません。" : undefined}
+            >
+              <Select
+                value={form.allowCrossDepartment ? "allow" : "deny"}
+                disabled={editing}
+                onChange={(e) =>
+                  setForm((value) => ({
+                    ...value,
+                    allowCrossDepartment: e.target.value === "allow",
+                  }))
+                }
+              >
+                <option value="deny">許可しない</option>
+                <option value="allow">許可する</option>
+              </Select>
+            </Field>
           </div>
         </Card>
         {error && <p className="form-error">{error}</p>}

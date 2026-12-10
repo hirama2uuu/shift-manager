@@ -1,29 +1,47 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, CalendarDays, Clock3, UsersRound } from "lucide-react";
-import { useApp } from "../AppContext";
 import { Badge, Card, Empty } from "../components/UI";
+import { readService } from "../services";
+import type { PublicRecruitmentSummary } from "../apiTypes";
 import { formatDate, formatDateTime } from "../utils";
 
 export function Recruitments() {
-  const { data } = useApp();
-  if (!data) return null;
+  const [recruitments, setRecruitments] = useState<PublicRecruitmentSummary[] | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void readService.getPublicRecruitments()
+      .then((items) => {
+        if (active) {
+          setRecruitments(items);
+          setError("");
+        }
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(reason instanceof Error ? reason.message : "募集を取得できませんでした。");
+      });
+    return () => { active = false; };
+  }, [attempt]);
   return (
     <div className="page-container narrow">
       <div className="page-heading">
         <div>
-          <h1>デモ募集</h1>
+          <h1>募集一覧</h1>
         </div>
       </div>
       <div className="recruitment-grid">
-        {data.recruitments.length ? (
-          data.recruitments.map((r) => {
-            const days = data.days.filter(
-              (d) => d.recruitment_id === r.recruitment_id,
-            );
-            const count = data.members.filter(
-              (m) => m.recruitment_id === r.recruitment_id,
-            ).length;
-            return (
+        {error && (
+          <div className="warning-strip" role="alert">
+            <span>{error}</span>
+            <button type="button" onClick={() => setAttempt((value) => value + 1)}>再試行</button>
+          </div>
+        )}
+        {!recruitments && !error ? (
+          <div role="status">読み込み中…</div>
+        ) : recruitments?.length ? (
+          recruitments.map((r) => (
               <Card className="recruitment-card" key={r.recruitment_id}>
                 <div className="flex-between">
                   <Badge status={r.status} />
@@ -36,8 +54,8 @@ export function Recruitments() {
                 <div className="recruitment-meta">
                   <span>
                     <CalendarDays size={16} />
-                    {days.length
-                      ? `${formatDate(days[0].date)}${days.length > 1 ? ` ほか${days.length - 1}日` : ""}`
+                        {r.first_day
+                          ? `${formatDate(r.first_day)}${r.day_count > 1 ? ` ほか${r.day_count - 1}日` : ""}`
                       : "開催日未設定"}
                   </span>
                   <span>
@@ -46,7 +64,7 @@ export function Recruitments() {
                   </span>
                   <span>
                     <UsersRound size={16} />
-                    {count}人が参加
+                        {r.member_count}人が参加
                   </span>
                 </div>
                 <div className="card-actions">
@@ -55,27 +73,21 @@ export function Recruitments() {
                       className="btn btn-primary"
                       to={`/recruitments/${r.recruitment_id}/availability`}
                     >
-                      勤務希望を提出 <ArrowRight size={16} />
+                      募集詳細を見る <ArrowRight size={16} />
                     </Link>
                   )}
                   {r.status === "PUBLISHED" && (
-                    <Link
-                      className="btn btn-primary"
-                      to={`/recruitments/${r.recruitment_id}/published`}
-                    >
-                      公開シフトを見る <ArrowRight size={16} />
-                    </Link>
+                    <span className="muted">公開シフトAPIは未接続です</span>
                   )}
                   {r.status === "CLOSED" && (
                     <span className="muted">募集は締め切られました</span>
                   )}
                 </div>
               </Card>
-            );
-          })
-        ) : (
+          ))
+        ) : !error ? (
           <Empty icon={<CalendarDays />} title="募集はまだありません" />
-        )}
+        ) : null}
       </div>
     </div>
   );

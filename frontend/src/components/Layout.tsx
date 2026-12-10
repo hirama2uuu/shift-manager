@@ -5,9 +5,12 @@ import { useApp } from "../AppContext";
 
 export function Layout() {
   const location = useLocation();
-  const { notice, clearNotice } = useApp();
+  const { data, notice, clearNotice, isLoading, isSaving, loadError, refresh } = useApp();
   const admin = location.pathname.startsWith("/admin");
   const adminSubpage = admin && location.pathname !== "/admin";
+  const apiPublic = location.pathname === "/recruitments" ||
+    (/^\/recruitments\/\d+\/availability$/.test(location.pathname) &&
+      new URLSearchParams(location.search).get("demo") !== "1");
   return (
     <div className="app-frame">
       <header className="topbar">
@@ -23,7 +26,7 @@ export function Layout() {
           <div className="topbar-right">
             <span className="demo-pill">
               <span />
-              デモモード
+              {apiPublic ? "API読み取り" : "デモモード"}
             </span>
             <Link
               to={adminSubpage ? "/admin" : admin ? "/recruitments" : "/admin"}
@@ -39,7 +42,18 @@ export function Layout() {
       </header>
       <div className={admin ? "admin-layout" : "public-layout"}>
         <main className={admin ? "main-content" : "public-content"}>
-          <Outlet />
+          {loadError && (
+            <div className="warning-strip" role="alert">
+              <span>最新情報を取得できませんでした：{loadError}</span>
+              <button type="button" onClick={() => void refresh()}>再試行</button>
+            </div>
+          )}
+          {isSaving && <div role="status" className="muted small">保存中…</div>}
+          {isLoading && !data ? (
+            <div className="page-container" role="status">読み込み中…</div>
+          ) : (
+            <Outlet />
+          )}
         </main>
       </div>
       <Notice text={notice} onClose={clearNotice} />

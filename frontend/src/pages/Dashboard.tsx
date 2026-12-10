@@ -154,12 +154,12 @@ export function Dashboard() {
                 </div>
                 {sharingId === r.recruitment_id && (
                   <div className="share-panel">
-                    <strong>参加者にこのリンクを共有</strong>
+                    <strong>デモ用の参加リンク</strong>
                     <div className="edit-link-row">
                       <Input
                         readOnly
                         aria-label="参加リンク"
-                        value={`${window.location.origin}/recruitments/${r.recruitment_id}/availability`}
+                        value={`${window.location.origin}/recruitments/${r.recruitment_id}/availability?demo=1`}
                         onFocus={(event) => event.target.select()}
                       />
                       <Button
@@ -167,7 +167,7 @@ export function Dashboard() {
                         onClick={() =>
                           void navigator.clipboard
                             .writeText(
-                              `${window.location.origin}/recruitments/${r.recruitment_id}/availability`,
+                              `${window.location.origin}/recruitments/${r.recruitment_id}/availability?demo=1`,
                             )
                             .then(() => setCopied(true))
                             .catch(() => setCopied(false))
@@ -177,6 +177,7 @@ export function Dashboard() {
                         {copied ? "コピー済み" : "コピー"}
                       </Button>
                     </div>
+                    <small>提出内容はこのブラウザ内のMockに保存されます。</small>
                   </div>
                 )}
                 {expanded === r.recruitment_id && (
@@ -238,18 +239,20 @@ export function Dashboard() {
                       onSubmit={(e) => {
                         e.preventDefault();
                         void run(
-                          () =>
-                            shiftService.addAdmin(
+                          async () => {
+                            await shiftService.addAdmin(
                               r.recruitment_id,
                               adminInputs[r.recruitment_id] || "",
-                            ),
+                            );
+                            return true;
+                          },
                           "共同管理者を追加しました。",
-                        ).then(() =>
-                          setAdminInputs((v) => ({
+                        ).then((saved) => {
+                          if (saved) setAdminInputs((v) => ({
                             ...v,
                             [r.recruitment_id]: "",
-                          })),
-                        );
+                          }));
+                        });
                       }}
                     >
                       <Input

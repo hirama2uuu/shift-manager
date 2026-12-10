@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration
@@ -33,6 +34,25 @@ public class SecurityConfig {
                     .requestMatchers("/api/admin/**").authenticated()
                     .anyRequest().denyAll()//他のやつは全員アウト
             );
+
+
+            //関数型インタフェースとは実装すべき抽象メソッドが実質的に1つだけのインターフェース
+            // ラムダ式は関数型インターフェースを実装するための略記法。
+
+            // http.sessionManagement() は関数型インターフェースを受け取る。
+            // そのインターフェースの抽象メソッドの引数が session。
+            // なお、関数型インターフェースの型は
+            // Customizer<SessionManagementConfigurer<HttpSecurity>> であり、
+            // 抽象メソッドは customize() である。
+            http.sessionManagement(session ->//引数にラムダ式が来たら引数はオブジェクト確定
+                    session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+                            //session	ラムダ式で受け取った設定用オブジェクト
+                            //sessionCreationPolicy()	session が持つ設定用メソッド
+                            //SessionCreationPolicy	Spring Securityが用意したenum（列挙型）
+                            //IF_REQUIRED	enumに定義された定数
+            );
+
+
         return http.build();
     }
 }

@@ -1,6 +1,4 @@
-CREATE TABLE users(
-    user_id UUID PRIMARY KEY REFERENCES auth.users(id)
-);
+
 
 CREATE TABLE shift_recruitments(
     recruitment_id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -10,7 +8,6 @@ CREATE TABLE shift_recruitments(
     created_at TIMESTAMPTZ NOT  NULL DEFAULT now(),
     status VARCHAR(100) NOT NULL,
     slot_minutes INT NOT NULL DEFAULT 30,
-    allow_cross_department BOOLEAN NOT NULL DEFAULT FALSE,
     CHECK (slot_minutes > 0),
     CHECK (status IN ('OPEN', 'CLOSED', 'PUBLISHED'))
 );
@@ -19,7 +16,7 @@ CREATE TABLE recruitment_admins(
     user_id UUID NOT NULL,
     recruitment_id INT NOT NULL,
     PRIMARY KEY(user_id,recruitment_id),
-    FOREIGN KEY(user_id) REFERENCES users(user_id),
+    FOREIGN KEY(user_id) REFERENCES auth.users(id),
     FOREIGN KEY(recruitment_id) REFERENCES shift_recruitments(recruitment_id)
 );
 CREATE TABLE departments(

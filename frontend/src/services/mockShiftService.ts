@@ -15,7 +15,14 @@ import type {
   StoreData,
 } from "../types";
 import { createSeed } from "../mock/seed";
-import { toMinutes, toTime } from "../utils";
+import { allowsCrossDepartment, toMinutes, toTime } from "../utils";
+import type {
+  AdminRecruitmentDetail,
+  AdminScheduleDetail,
+  ParticipantRecruitmentDetail,
+  PublishedShiftDetail,
+  PublicRecruitmentSummary,
+} from "../apiTypes";
 
 const KEY = "shiftly-demo-v1";
 const EDIT_KEY = "shiftly-demo-edit-links-v1";
@@ -40,6 +47,7 @@ class MockShiftService implements ShiftService {
     } catch {
       this.data = createSeed();
     }
+    this.data.preferredCoworkerNames ??= [];
     try {
       this.editTokens = JSON.parse(localStorage.getItem(EDIT_KEY) || "[]");
     } catch {
@@ -51,8 +59,122 @@ class MockShiftService implements ShiftService {
     localStorage.setItem(KEY, JSON.stringify(this.data));
     localStorage.setItem(EDIT_KEY, JSON.stringify(this.editTokens));
   }
+  private validatePlacement(
+    member: Member,
+    work: StoreData["workSlots"][number],
+  ) {
+    const recruitment = this.data.recruitments.find(
+      (item) => item.recruitment_id === work.recruitment_id,
+    );
+    if (!recruitment || member.recruitment_id !== work.recruitment_id)
+      throw new Error("配置先とメンバーを確認してください。");
+    if (
+      !allowsCrossDepartment(recruitment) &&
+      member.department_id !== work.department_id
+    )
+      throw new Error("この募集では所属部署以外へ配置できません。");
+  }
   async getSnapshot() {
     return copy(this.data);
+  }
+
+  async getPublicRecruitments(): Promise<PublicRecruitmentSummary[]> {
+    return this.data.recruitments.map((item) => {
+      const days = this.data.days
+        .filter((day) => day.recruitment_id === item.recruitment_id)
+        .sort((a, b) => a.date.localeCompare(b.date));
+      return {
+        recruitment_id: item.recruitment_id,
+        name: item.name,
+        description: item.description,
+        deadline: item.deadline,
+        status: item.status,
+        first_day: days[0]?.date ?? null,
+        day_count: days.length,
+        member_count: this.data.members.filter(
+          (member) => member.recruitment_id === item.recruitment_id,
+        ).length,
+      };
+    });
+  }
+
+  async getParticipantRecruitment(recruitmentId: number): Promise<ParticipantRecruitmentDetail> {
+    const item = this.data.recruitments.find((r) => r.recruitment_id === recruitmentId);
+    if (!item) throw new Error("募集が見つかりません。");
+    return copy({
+      recruitment: {
+        recruitment_id: item.recruitment_id,
+        name: item.name,
+        description: item.description,
+        deadline: item.deadline,
+        status: item.status,
+        slot_minutes: item.slot_minutes,
+      },
+      days: this.data.days.filter((day) => day.recruitment_id === recruitmentId),
+      departments: this.data.departments.filter((dept) => dept.recruitment_id === recruitmentId),
+      timeSlots: this.data.timeSlots.filter((slot) => slot.recruitment_id === recruitmentId),
+      coworkerCandidates: this.data.members
+        .filter((member) => member.recruitment_id === recruitmentId)
+        .map(({ member_id, department_id, name }) => ({ member_id, department_id, name })),
+    });
+  }
+
+  async getAdminRecruitments(): Promise<ShiftRecruitment[]> {
+    return copy(this.data.recruitments);
+  }
+
+  async getAdminRecruitment(recruitmentId: number): Promise<AdminRecruitmentDetail> {
+    const recruitment = this.data.recruitments.find((r) => r.recruitment_id === recruitmentId);
+    if (!recruitment) throw new Error("募集が見つかりません。");
+    return copy({
+      recruitment,
+      days: this.data.days.filter((day) => day.recruitment_id === recruitmentId),
+      departments: this.data.departments.filter((dept) => dept.recruitment_id === recruitmentId),
+      admins: this.data.admins.filter((admin) => admin.recruitment_id === recruitmentId),
+    });
+  }
+
+  async getAdminSchedule(recruitmentId: number): Promise<AdminScheduleDetail> {
+    const detail = await this.getAdminRecruitment(recruitmentId);
+    return copy({
+      ...detail,
+      members: this.data.members.filter((member) => member.recruitment_id === recruitmentId),
+      timeSlots: this.data.timeSlots.filter((slot) => slot.recruitment_id === recruitmentId),
+      workSlots: this.data.workSlots.filter((work) => work.recruitment_id === recruitmentId),
+      availabilities: this.data.availabilities.filter((entry) => entry.recruitment_id === recruitmentId),
+      assignments: this.data.assignments.filter((entry) => entry.recruitment_id === recruitmentId),
+      preferredCoworkers: this.data.preferredCoworkers.filter((entry) => entry.recruitment_id === recruitmentId),
+      pendingCoworkerWishes: (this.data.preferredCoworkerNames ?? [])
+        .filter((entry) => entry.recruitment_id === recruitmentId)
+        .map(({ wish_id, member_id, recruitment_id, name }) => ({
+          wish_id, member_id, recruitment_id, entered_name: name,
+        })),
+    });
+  }
+
+  async getPublishedShift(recruitmentId: number): Promise<PublishedShiftDetail> {
+    const item = this.data.recruitments.find((r) => r.recruitment_id === recruitmentId);
+    if (!item || item.status !== "PUBLISHED") throw new Error("公開シフトが見つかりません。");
+    return copy({
+      recruitment: {
+        recruitment_id: item.recruitment_id,
+        name: item.name,
+        status: item.status,
+        slot_minutes: item.slot_minutes,
+      },
+      days: this.data.days.filter((day) => day.recruitment_id === recruitmentId),
+      departments: this.data.departments.filter((dept) => dept.recruitment_id === recruitmentId),
+      members: this.data.members
+        .filter((member) => member.recruitment_id === recruitmentId)
+        .map(({ member_id, department_id, name, role }) => ({ member_id, department_id, name, role })),
+      timeSlots: this.data.timeSlots.filter((slot) => slot.recruitment_id === recruitmentId),
+      workSlots: this.data.workSlots
+        .filter((work) => work.recruitment_id === recruitmentId)
+        .map(({ work_slot_id, department_id, time_slot_id }) => ({ work_slot_id, department_id, time_slot_id })),
+      assignments: this.data.assignments
+        .filter((entry) => entry.recruitment_id === recruitmentId)
+        .map(({ member_id, work_slot_id, time_slot_id }) => ({ member_id, work_slot_id, time_slot_id })),
+    });
   }
 
   async saveRecruitment(input: RecruitmentInput): Promise<ShiftRecruitment> {
@@ -79,11 +201,26 @@ class MockShiftService implements ShiftService {
         input.departments.length
     )
       throw new Error("部署名は空欄・重複を避けてください。");
+    if (
+      input.departments.some(
+        (d) =>
+          d.defaultRequiredMembers !== undefined &&
+          (!Number.isInteger(d.defaultRequiredMembers) ||
+            d.defaultRequiredMembers < 0),
+      )
+    )
+      throw new Error("必要人数の初期値は0以上の整数にしてください。");
     const old = this.data.recruitments.find(
       (r) => r.recruitment_id === input.recruitment_id,
     );
     if (old && old.slot_minutes !== input.slot_minutes)
       throw new Error("作成後に時間枠の刻み幅は変更できません。");
+    if (
+      old &&
+      input.allowCrossDepartment !== undefined &&
+      input.allowCrossDepartment !== allowsCrossDepartment(old)
+    )
+      throw new Error("作成後に部署またぎ設定は変更できません。");
     const recruitment_id =
       old?.recruitment_id ?? nextId(this.data.recruitments, "recruitment_id");
     const item: ShiftRecruitment = {
@@ -94,6 +231,9 @@ class MockShiftService implements ShiftService {
       created_at: old?.created_at ?? new Date().toISOString(),
       status: input.status,
       slot_minutes: input.slot_minutes,
+      allowCrossDepartment: old
+        ? allowsCrossDepartment(old)
+        : (input.allowCrossDepartment ?? false),
     };
     this.data.recruitments = old
       ? this.data.recruitments.map((r) =>
@@ -108,6 +248,12 @@ class MockShiftService implements ShiftService {
       recruitment_id,
       name: d.name.trim(),
     }));
+    const requestedDefaults = new Map(
+      departments.map((dept, index) => [
+        dept.department_id,
+        input.departments[index].defaultRequiredMembers ?? 2,
+      ]),
+    );
     const departmentIds = new Set(departments.map((d) => d.department_id));
     const removedMemberIds = new Set(
       this.data.members
@@ -128,6 +274,9 @@ class MockShiftService implements ShiftService {
       (p) =>
         !removedMemberIds.has(p.member_id) &&
         !removedMemberIds.has(p.preferred_member_id),
+    );
+    this.data.preferredCoworkerNames = this.data.preferredCoworkerNames?.filter(
+      (wish) => !removedMemberIds.has(wish.member_id),
     );
     this.data.departments = [
       ...this.data.departments.filter(
@@ -193,13 +342,24 @@ class MockShiftService implements ShiftService {
             w.time_slot_id === slot.time_slot_id &&
             w.department_id === dept.department_id,
         );
+        const previous = oldWork.find(
+          (w) => w.department_id === dept.department_id,
+        );
+        const requiredMembers =
+          match?.required_members ??
+          previous?.required_members ??
+          requestedDefaults.get(dept.department_id) ??
+          2;
         return {
           work_slot_id: match?.work_slot_id ?? nextWorkId++,
           recruitment_id,
           time_slot_id: slot.time_slot_id,
           department_id: dept.department_id,
-          required_members: match?.required_members ?? 2,
-          required_leaders: match?.required_leaders ?? 1,
+          required_members: requiredMembers,
+          required_leaders: Math.min(
+            match?.required_leaders ?? previous?.required_leaders ?? 1,
+            requiredMembers,
+          ),
         };
       }),
     );
@@ -251,6 +411,9 @@ class MockShiftService implements ShiftService {
     );
     this.data.preferredCoworkers = this.data.preferredCoworkers.filter(
       (p) => !memberIds.has(p.member_id),
+    );
+    this.data.preferredCoworkerNames = this.data.preferredCoworkerNames?.filter(
+      (wish) => wish.recruitment_id !== id,
     );
     this.persist();
   }
@@ -311,6 +474,9 @@ class MockShiftService implements ShiftService {
     this.data.preferredCoworkers = this.data.preferredCoworkers.filter(
       (p) => p.member_id !== memberId && p.preferred_member_id !== memberId,
     );
+    this.data.preferredCoworkerNames = this.data.preferredCoworkerNames?.filter(
+      (wish) => wish.member_id !== memberId,
+    );
     this.persist();
   }
   async getParticipantSubmission(
@@ -336,6 +502,9 @@ class MockShiftService implements ShiftService {
       preferred_member_ids: this.data.preferredCoworkers
         .filter((item) => item.member_id === member.member_id)
         .map((item) => item.preferred_member_id),
+      preferred_names: (this.data.preferredCoworkerNames ?? [])
+        .filter((item) => item.member_id === member.member_id)
+        .map((item) => item.name),
     });
   }
 
@@ -413,6 +582,11 @@ class MockShiftService implements ShiftService {
     const preferred_member_ids = [...new Set(input.preferred_member_ids)];
     if (preferred_member_ids.some((id) => !validMembers.has(id)))
       throw new Error("一緒に働きたいメンバーを確認してください。");
+    const preferred_names = [
+      ...new Set((input.preferred_names ?? []).map((value) => value.trim()).filter(Boolean)),
+    ];
+    if (preferred_names.length > 20 || preferred_names.some((value) => value.length > 100))
+      throw new Error("未登録メンバーの名前は20人以内・各100文字以内にしてください。");
     this.data.members = existing
       ? this.data.members.map((item) =>
           item.member_id === member.member_id ? member : item,
@@ -438,6 +612,18 @@ class MockShiftService implements ShiftService {
         recruitment_id: recruitmentId,
       })),
     ];
+    let nextWishId = nextId(this.data.preferredCoworkerNames ?? [], "wish_id");
+    this.data.preferredCoworkerNames = [
+      ...(this.data.preferredCoworkerNames ?? []).filter(
+        (wish) => wish.member_id !== member.member_id,
+      ),
+      ...preferred_names.map((value) => ({
+        wish_id: nextWishId++,
+        member_id: member.member_id,
+        recruitment_id: recruitmentId,
+        name: value,
+      })),
+    ];
     const edit_token = record?.token ?? crypto.randomUUID();
     if (!record)
       this.editTokens.push({
@@ -446,7 +632,29 @@ class MockShiftService implements ShiftService {
         member_id: member.member_id,
       });
     this.persist();
-    return copy({ member, time_slot_ids, preferred_member_ids, edit_token });
+    return copy({ member, time_slot_ids, preferred_member_ids, preferred_names, edit_token });
+  }
+  async resolvePreferredCoworkerName(wishId: number, targetMemberId: number) {
+    const wish = this.data.preferredCoworkerNames?.find((item) => item.wish_id === wishId);
+    if (!wish) throw new Error("未登録の希望が見つかりません。");
+    const target = this.data.members.find(
+      (item) => item.member_id === targetMemberId && item.recruitment_id === wish.recruitment_id,
+    );
+    if (!target || target.member_id === wish.member_id)
+      throw new Error("同じ募集の別のメンバーを選択してください。");
+    this.data.preferredCoworkerNames = this.data.preferredCoworkerNames!.filter(
+      (item) => item.wish_id !== wishId,
+    );
+    if (!this.data.preferredCoworkers.some(
+      (item) => item.member_id === wish.member_id && item.preferred_member_id === targetMemberId,
+    )) {
+      this.data.preferredCoworkers.push({
+        member_id: wish.member_id,
+        preferred_member_id: targetMemberId,
+        recruitment_id: wish.recruitment_id,
+      });
+    }
+    this.persist();
   }
   async updateRequirement(input: RequirementUpdate) {
     if (
@@ -475,6 +683,18 @@ class MockShiftService implements ShiftService {
     );
     if (!work || !member || work.recruitment_id !== member.recruitment_id)
       throw new Error("配置先とメンバーを確認してください。");
+    if (input.assigned) {
+      this.validatePlacement(member, work);
+      if (
+        this.data.assignments.some(
+          (assignment) =>
+            assignment.member_id === member.member_id &&
+            assignment.time_slot_id === work.time_slot_id &&
+            assignment.work_slot_id !== work.work_slot_id,
+        )
+      )
+        throw new Error("このメンバーは同じ時間帯に既に配置されています。");
+    }
     this.data.assignments = this.data.assignments.filter(
       (a) =>
         !(
@@ -512,12 +732,10 @@ class MockShiftService implements ShiftService {
       (!source && !target) ||
       (input.from_work_slot_id !== null && !source) ||
       (input.to_work_slot_id !== null && !target) ||
-      [source, target].some(
-        (work) =>
-          work &&
-          (work.recruitment_id !== member.recruitment_id ||
-            work.time_slot_id !== input.time_slot_id),
-      )
+      (source &&
+        (source.recruitment_id !== member.recruitment_id ||
+          source.time_slot_id !== input.time_slot_id)) ||
+      (target && target.recruitment_id !== member.recruitment_id)
     )
       throw new Error("配置先とメンバーを確認してください。");
     if (
@@ -530,14 +748,17 @@ class MockShiftService implements ShiftService {
     )
       throw new Error("移動元の配置が見つかりません。");
     if (
-      !source &&
+      target &&
       this.data.assignments.some(
         (a) =>
           a.member_id === member.member_id &&
-          a.time_slot_id === input.time_slot_id,
+          a.time_slot_id === target.time_slot_id &&
+          a.work_slot_id !== source?.work_slot_id,
       )
     )
-      throw new Error("このメンバーは既に配置されています。");
+      throw new Error("移動先の時間帯には既に配置されています。");
+    if (target) this.validatePlacement(member, target);
+    if (source?.work_slot_id === target?.work_slot_id) return;
     this.data.assignments = this.data.assignments.filter(
       (a) =>
         !(
@@ -562,6 +783,11 @@ class MockShiftService implements ShiftService {
     this.persist();
   }
   async generatePreview(recruitmentId: number): Promise<GenerateResult> {
+    const recruitment = this.data.recruitments.find(
+      (item) => item.recruitment_id === recruitmentId,
+    );
+    if (!recruitment) throw new Error("募集が見つかりません。");
+    const crossDepartmentAllowed = allowsCrossDepartment(recruitment);
     const assignments: Assignment[] = [];
     const warnings: string[] = [];
     const slots = this.data.timeSlots.filter(
@@ -585,6 +811,8 @@ class MockShiftService implements ShiftService {
           .filter(
             (m) =>
               !used.has(m.member_id) &&
+              (crossDepartmentAllowed ||
+                m.department_id === work.department_id) &&
               available.has(`${m.member_id}:${slot.time_slot_id}`),
           )
           .sort(
@@ -629,6 +857,28 @@ class MockShiftService implements ShiftService {
     return { assignments, warnings };
   }
   async saveGenerated(recruitmentId: number, assignments: Assignment[]) {
+    const seen = new Set<string>();
+    for (const assignment of assignments) {
+      const work = this.data.workSlots.find(
+        (item) => item.work_slot_id === assignment.work_slot_id,
+      );
+      const member = this.data.members.find(
+        (item) => item.member_id === assignment.member_id,
+      );
+      if (
+        !work ||
+        !member ||
+        work.recruitment_id !== recruitmentId ||
+        assignment.recruitment_id !== recruitmentId ||
+        assignment.time_slot_id !== work.time_slot_id
+      )
+        throw new Error("自動生成結果の配置先とメンバーを確認してください。");
+      this.validatePlacement(member, work);
+      const key = `${member.member_id}:${work.time_slot_id}`;
+      if (seen.has(key))
+        throw new Error("同じ時間帯に重複する配置があります。");
+      seen.add(key);
+    }
     this.data.assignments = [
       ...this.data.assignments.filter(
         (a) => a.recruitment_id !== recruitmentId,

@@ -4,18 +4,18 @@ import {
   AlertTriangle,
   CircleAlert,
   Crown,
-  GripVertical,
   Info,
   Save,
-  Sparkles,
   UsersRound,
   X,
 } from "lucide-react";
 import { useApp } from "../AppContext";
 import { shiftService } from "../services";
 import { Button, Card, Empty, Field, Select } from "../components/UI";
+import { PreferredCoworkersPanel } from "../components/PreferredCoworkersPanel";
 import type { Assignment, Member, WorkSlot } from "../types";
 import {
+  allowsCrossDepartment,
   displayTime,
   formatDate,
   slotsForDay,
@@ -34,13 +34,14 @@ export function ShiftEditor() {
   const [params, setParams] = useSearchParams();
   const [dayId, setDayId] = useState<number>(0);
   const [preview, setPreview] = useState<Assignment[] | null>(null);
-  const [previewWarnings, setPreviewWarnings] = useState<string[]>([]);
   const [publishConfirm, setPublishConfirm] = useState(false);
   const [filterDept, setFilterDept] = useState("all");
   const [pickedMember, setPickedMember] = useState<PickedMember | null>(null);
   const [draggedMember, setDraggedMember] = useState<PickedMember | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [roleEditorOpen, setRoleEditorOpen] = useState(false);
+  const [selectedWorkId, setSelectedWorkId] = useState<number | null>(null);
+  const [moveError, setMoveError] = useState("");
   const recruitmentId =
     Number(params.get("recruitment")) ||
     data?.recruitments[0]?.recruitment_id ||
@@ -61,11 +62,16 @@ export function ShiftEditor() {
   }, [days, dayId]);
   useEffect(() => {
     setPreview(null);
-    setPreviewWarnings([]);
     setFilterDept("all");
     setPickedMember(null);
     setDraggedMember(null);
+    setSelectedWorkId(null);
   }, [recruitmentId]);
+  useEffect(() => {
+    setPickedMember(null);
+    setDraggedMember(null);
+    setSelectedWorkId(null);
+  }, [dayId, filterDept]);
   if (!data) return null;
   const departments = data.departments.filter(
     (d) =>
@@ -81,6 +87,7 @@ export function ShiftEditor() {
   const members = data.members.filter(
     (m) => m.recruitment_id === recruitmentId,
   );
+  const memberById = new Map(members.map((m) => [m.member_id, m]));
   const available = new Set(
     data.availabilities.map((a) => `${a.member_id}:${a.time_slot_id}`),
   );
@@ -89,16 +96,17 @@ export function ShiftEditor() {
       (a) => a.work_slot_id === work.work_slot_id,
     );
     const leaders = here.filter(
-      (a) =>
-        members.find((m) => m.member_id === a.member_id)?.role === "LEADER",
+      (a) => memberById.get(a.member_id)?.role === "LEADER",
     ).length;
     const warnings: string[] = [];
     if (here.length < work.required_members)
       warnings.push(`人数不足 ${here.length}/${work.required_members}`);
     if (leaders < work.required_leaders)
       warnings.push(`リーダー不足 ${leaders}/${work.required_leaders}`);
-    if (here.some((a) => !available.has(`${a.member_id}:${work.time_slot_id}`)))
-      warnings.push("希望外の配置");
+    const outside = here
+      .filter((a) => !available.has(`${a.member_id}:${work.time_slot_id}`))
+      .map((a) => memberById.get(a.member_id)?.name || "不明");
+    if (outside.length) warnings.push(`希望外の配置: ${outside.join("、")}`);
     if (
       here.some(
         (a) =>
@@ -126,11 +134,18 @@ export function ShiftEditor() {
       a.recruitment_id === recruitmentId &&
       slots.some((s) => s.time_slot_id === a.time_slot_id),
   ).length;
+  const selectedWork = allWork.find((w) => w.work_slot_id === selectedWorkId);
+  const selectedSlot = slots.find(
+    (s) => s.time_slot_id === selectedWork?.time_slot_id,
+  );
+  const selectedDepartment = data.departments.find(
+    (d) => d.department_id === selectedWork?.department_id,
+  );
   const generate = async () => {
     const result = await run(() => shiftService.generatePreview(recruitmentId));
     if (result) {
       setPreview(result.assignments);
-      setPreviewWarnings(result.warnings);
+      setPickedMember(null);
     }
   };
   const moveMember = async (
@@ -145,7 +160,31 @@ export function ShiftEditor() {
       toWorkSlotId === null
         ? null
         : allWork.find((w) => w.work_slot_id === toWorkSlotId);
-    if (target && target.time_slot_id !== picked.timeSlotId) return;
+    const source = allWork.find(
+      (w) => w.work_slot_id === picked.fromWorkSlotId,
+    );
+    if (
+      target &&
+      recruitment &&
+      !allowsCrossDepartment(recruitment) &&
+      memberById.get(picked.memberId)?.department_id !== target.department_id
+    ) {
+      setMoveError("この募集では所属部署以外へ配置できません。");
+      return;
+    }
+    if (
+      target &&
+      assignments.some(
+        (a) =>
+          a.member_id === picked.memberId &&
+          a.time_slot_id === target.time_slot_id &&
+          a.work_slot_id !== source?.work_slot_id,
+      )
+    ) {
+      setMoveError("移動先の時間帯には既に配置されています。");
+      return;
+    }
+    setMoveError("");
     if (preview) {
       setPreview((current) => {
         if (!current) return current;
@@ -153,7 +192,8 @@ export function ShiftEditor() {
           (a) =>
             !(
               a.member_id === picked.memberId &&
-              a.work_slot_id === picked.fromWorkSlotId
+              a.work_slot_id === picked.fromWorkSlotId &&
+              a.time_slot_id === picked.timeSlotId
             ),
         );
         if (
@@ -173,16 +213,16 @@ export function ShiftEditor() {
         return next;
       });
     } else {
-      await run(
-        () =>
-          shiftService.moveAssignment({
-            member_id: picked.memberId,
-            time_slot_id: picked.timeSlotId,
-            from_work_slot_id: picked.fromWorkSlotId,
-            to_work_slot_id: toWorkSlotId,
-          }),
-        "配置を更新しました。",
-      );
+      const moved = await run(async () => {
+        await shiftService.moveAssignment({
+          member_id: picked.memberId,
+          time_slot_id: picked.timeSlotId,
+          from_work_slot_id: picked.fromWorkSlotId,
+          to_work_slot_id: toWorkSlotId,
+        });
+        return true;
+      }, "配置を更新しました。");
+      if (!moved) return;
     }
     setPickedMember(null);
     setDraggedMember(null);
@@ -202,6 +242,7 @@ export function ShiftEditor() {
     );
   };
   const pick = (person: PickedMember) => {
+    setMoveError("");
     setPickedMember((current) =>
       current?.memberId === person.memberId &&
       current.timeSlotId === person.timeSlotId &&
@@ -210,20 +251,23 @@ export function ShiftEditor() {
         : person,
     );
   };
-  const drop = (timeSlotId: number, toWorkSlotId: number | null) => {
-    if (draggedMember?.timeSlotId === timeSlotId)
-      void moveMember(draggedMember, toWorkSlotId);
+  const drop = (toWorkSlotId: number | null) => {
+    if (draggedMember) void moveMember(draggedMember, toWorkSlotId);
   };
   const updateRequirement = (
     work: WorkSlot,
     key: "required_members" | "required_leaders",
     value: number,
   ) => {
+    if (!Number.isInteger(value) || value < 0) return;
     const next = {
       required_members: work.required_members,
       required_leaders: work.required_leaders,
       [key]: value,
     };
+    if (key === "required_members")
+      next.required_leaders = Math.min(next.required_leaders, value);
+    else next.required_leaders = Math.min(value, next.required_members);
     void run(
       () =>
         shiftService.updateRequirement({
@@ -236,9 +280,7 @@ export function ShiftEditor() {
   return (
     <div className="page-container shift-page">
       <div className="page-heading with-action">
-        <div>
-          <h1>シフト作成・管理</h1>
-        </div>
+        <h1>シフト作成・管理</h1>
         <div className="button-group">
           <Button
             variant="secondary"
@@ -253,8 +295,7 @@ export function ShiftEditor() {
             onClick={() => void generate()}
             disabled={!recruitment}
           >
-            <Sparkles size={17} />
-            自動生成
+            おすすめシフト
           </Button>
           <Button
             onClick={() => setPublishConfirm(true)}
@@ -313,27 +354,27 @@ export function ShiftEditor() {
       {preview && (
         <div className="preview-banner">
           <div>
-            <Sparkles size={20} />
-            <span>
-              <strong>自動生成のプレビュー</strong>
-              <small>
-                保存するまで公開中の配置には反映されません。
-                {previewWarnings.length
-                  ? `不足の候補 ${previewWarnings.length}件`
-                  : ""}
-              </small>
-            </span>
+            <strong>おすすめシフトのプレビュー</strong>
           </div>
           <div className="button-group">
-            <Button variant="ghost" onClick={() => setPreview(null)}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setPreview(null);
+              }}
+            >
               破棄
             </Button>
             <Button
               onClick={() =>
-                void run(
-                  () => shiftService.saveGenerated(recruitmentId, preview),
-                  "自動生成したシフトを保存しました。",
-                ).then(() => setPreview(null))
+                void run(async () => {
+                  await shiftService.saveGenerated(recruitmentId, preview);
+                  return true;
+                }, "おすすめシフトを保存しました。").then((saved) => {
+                  if (saved) {
+                    setPreview(null);
+                  }
+                })
               }
             >
               <Save size={16} />
@@ -344,14 +385,58 @@ export function ShiftEditor() {
       )}
       <div className="shift-stats">
         <span>
-          <UsersRound size={17} />
+          <UsersRound size={16} />
           配置 <strong>{assignedCount}</strong> 件
         </span>
-        <span className={warningCount ? "warning-text" : "success-text"}>
-          <CircleAlert size={17} />
-          警告 <strong>{warningCount}</strong> 件
-        </span>
+        {warningCount > 0 && (
+          <span className="warning-text">
+            <CircleAlert size={16} />
+            警告 <strong>{warningCount}</strong> 件
+          </span>
+        )}
+        {pickedMember && (
+          <div className="shift-selected-actions">
+            <button
+              className="shift-selection"
+              type="button"
+              onClick={() => setPickedMember(null)}
+            >
+              {memberById.get(pickedMember.memberId)?.name}を選択中 · 解除
+            </button>
+            {pickedMember.fromWorkSlotId !== null && (
+              <button
+                className="shift-selection"
+                type="button"
+                onClick={() => void moveMember(pickedMember, null)}
+              >
+                控えに戻す
+              </button>
+            )}
+          </div>
+        )}
+        {moveError && (
+          <span className="warning-text" role="alert">
+            {moveError}
+          </span>
+        )}
       </div>
+      <PreferredCoworkersPanel
+        key={recruitmentId}
+        members={members}
+        preferences={data.preferredCoworkers.filter(
+          (link) => link.recruitment_id === recruitmentId,
+        )}
+        pendingNames={(data.preferredCoworkerNames ?? []).filter(
+          (wish) => wish.recruitment_id === recruitmentId,
+        )}
+        departments={departments}
+        onResolve={(wishId, targetId) => {
+          void run(
+            () => shiftService.resolvePreferredCoworkerName(wishId, targetId),
+            "希望を紐付けました。",
+          );
+        }}
+      />
       {!recruitment || !day || !departments.length ? (
         <Empty
           icon={<UsersRound />}
@@ -359,115 +444,143 @@ export function ShiftEditor() {
           detail="募集の開催日と部署を設定してください。"
         />
       ) : (
-        <Card className="shift-table-card">
-          <div className="shift-table-header">
-            <div>
+        <div className={`shift-workspace ${selectedWork ? "has-detail" : ""}`}>
+          <Card className="shift-table-card">
+            <div className="shift-table-header">
               <h2>{formatDate(day.date)} のシフト表</h2>
-              <p>
-                {displayTime(day.start_time)} – {displayTime(day.end_time)} ·{" "}
+              <span>
+                {displayTime(day.start_time)}–{displayTime(day.end_time)} ·{" "}
                 {recruitment.slot_minutes}分刻み
-              </p>
+              </span>
             </div>
-          </div>
-          <div className="shift-table-scroll">
-            <table className="shift-table">
-              <thead>
-                <tr>
-                  <th className="time-col">時間</th>
-                  {departments.map((d) => (
-                    <th key={d.department_id}>
-                      <span className="department-heading">{d.name}</span>
-                    </th>
-                  ))}
-                  <th className="reserve-col">控え</th>
-                </tr>
-              </thead>
-              <tbody>
-                {slots.map((slot) => {
-                  const reserve = members
-                    .filter(
-                      (member) =>
-                        available.has(
-                          `${member.member_id}:${slot.time_slot_id}`,
-                        ) &&
-                        !assignments.some(
-                          (a) =>
-                            a.member_id === member.member_id &&
-                            a.time_slot_id === slot.time_slot_id,
-                        ),
-                    )
-                    .sort(
-                      (a, b) =>
-                        Number(b.role === "LEADER") -
-                          Number(a.role === "LEADER") ||
-                        a.member_id - b.member_id,
-                    );
-                  const reserveKey = `${slot.time_slot_id}:reserve`;
-                  return (
-                    <tr key={slot.time_slot_id}>
-                      <th className="time-col">
-                        <strong>{displayTime(slot.start_time)}</strong>
-                        <small>
-                          {toTime(
-                            toMinutes(slot.start_time) +
-                              recruitment.slot_minutes,
-                          )}
-                        </small>
+            <div className="shift-table-scroll">
+              <table className="shift-table shift-compact-table">
+                <thead>
+                  <tr>
+                    <th className="time-col">時間</th>
+                    {departments.map((dept, index) => (
+                      <th
+                        key={dept.department_id}
+                        className={`dept-tone-${index % 4}`}
+                      >
+                        <span className="department-heading">{dept.name}</span>
                       </th>
-                      {departments.map((dept) => {
-                        const work = allWork.find(
-                          (w) =>
-                            w.time_slot_id === slot.time_slot_id &&
-                            w.department_id === dept.department_id,
-                        );
-                        if (!work) return <td key={dept.department_id} />;
-                        const here = assignments.filter(
-                          (a) => a.work_slot_id === work.work_slot_id,
-                        );
-                        const issues = issuesFor(work);
-                        const eligible = data.availabilities.filter(
-                          (a) =>
-                            a.time_slot_id === slot.time_slot_id &&
-                            members.some((m) => m.member_id === a.member_id),
-                        ).length;
-                        const targetKey = `${slot.time_slot_id}:${work.work_slot_id}`;
-                        return (
-                          <td
-                            key={dept.department_id}
-                            className={
-                              dropTarget === targetKey ? "drop-active" : ""
-                            }
-                            onDragOver={(event) => {
-                              if (
-                                draggedMember?.timeSlotId !== slot.time_slot_id
-                              )
-                                return;
-                              event.preventDefault();
-                              setDropTarget(targetKey);
-                            }}
-                            onDragLeave={() => setDropTarget(null)}
-                            onDrop={(event) => {
-                              event.preventDefault();
-                              drop(slot.time_slot_id, work.work_slot_id);
-                            }}
-                          >
-                            <div
-                              className={`shift-cell ${issues.length ? "shift-cell-warning" : ""}`}
-                            >
-                              <div className="cell-top">
-                                <span className="cell-count">
-                                  {here.length}/{work.required_members} 人
-                                </span>
-                                <span className="cell-available">
-                                  希望 {eligible}人
-                                </span>
-                              </div>
-                              <div className="cell-people">
-                                {here.length ? (
-                                  here.map((a) => {
-                                    const member = members.find(
-                                      (m) => m.member_id === a.member_id,
+                    ))}
+                    <th className="reserve-col">控え</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {slots.map((slot) => {
+                    const reserve = members
+                      .filter(
+                        (member) =>
+                          !assignments.some(
+                            (a) =>
+                              a.member_id === member.member_id &&
+                              a.time_slot_id === slot.time_slot_id,
+                          ),
+                      )
+                      .sort(
+                        (a, b) =>
+                          Number(
+                            available.has(
+                              `${b.member_id}:${slot.time_slot_id}`,
+                            ),
+                          ) -
+                            Number(
+                              available.has(
+                                `${a.member_id}:${slot.time_slot_id}`,
+                              ),
+                            ) ||
+                          Number(b.role === "LEADER") -
+                            Number(a.role === "LEADER") ||
+                          a.member_id - b.member_id,
+                      );
+                    const reserveKey = `${slot.time_slot_id}:reserve`;
+                    return (
+                      <tr key={slot.time_slot_id}>
+                        <th className="time-col">
+                          <strong>{displayTime(slot.start_time)}</strong>
+                        </th>
+                        {departments.map((dept, index) => {
+                          const work = allWork.find(
+                            (w) =>
+                              w.time_slot_id === slot.time_slot_id &&
+                              w.department_id === dept.department_id,
+                          );
+                          if (!work) return <td key={dept.department_id} />;
+                          const here = assignments
+                            .filter((a) => a.work_slot_id === work.work_slot_id)
+                            .sort(
+                              (a, b) =>
+                                Number(
+                                  memberById.get(b.member_id)?.role ===
+                                    "LEADER",
+                                ) -
+                                Number(
+                                  memberById.get(a.member_id)?.role ===
+                                    "LEADER",
+                                ),
+                            );
+                          const issues = issuesFor(work);
+                          const targetKey = `${slot.time_slot_id}:${work.work_slot_id}`;
+                          return (
+                            <td
+                              key={dept.department_id}
+                              className={`dept-tone-${index % 4} ${dropTarget === targetKey ? "drop-active" : ""} ${selectedWorkId === work.work_slot_id ? "active-cell" : ""}`}
+                              tabIndex={0}
+                              aria-label={`${displayTime(slot.start_time)} ${dept.name} ${here.length}/${work.required_members}人${issues.length ? ` 警告${issues.length}件` : ""}`}
+                              onClick={() => {
+                                if (pickedMember)
+                                  void moveMember(
+                                    pickedMember,
+                                    work.work_slot_id,
+                                  );
+                                else setSelectedWorkId(work.work_slot_id);
+                              }}
+                              onKeyDown={(event) => {
+                                if (
+                                  event.key === "Enter" ||
+                                  event.key === " "
+                                ) {
+                                  event.preventDefault();
+                                  if (pickedMember)
+                                    void moveMember(
+                                      pickedMember,
+                                      work.work_slot_id,
                                     );
+                                  else setSelectedWorkId(work.work_slot_id);
+                                }
+                              }}
+                              onDragOver={(event) => {
+                                if (!draggedMember) return;
+                                event.preventDefault();
+                                setDropTarget(targetKey);
+                              }}
+                              onDragLeave={() => setDropTarget(null)}
+                              onDrop={(event) => {
+                                event.preventDefault();
+                                drop(work.work_slot_id);
+                              }}
+                            >
+                              <div className="shift-compact-cell">
+                                <div className="shift-compact-meta">
+                                  <span className="cell-count">
+                                    {here.length}/{work.required_members}人
+                                  </span>
+                                  {issues.length > 0 && (
+                                    <span
+                                      className="shift-warning-icon"
+                                      title={issues.join(" / ")}
+                                      aria-label={issues.join(" / ")}
+                                    >
+                                      <AlertTriangle size={15} />
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="shift-compact-people">
+                                  {here.map((a) => {
+                                    const member = memberById.get(a.member_id);
                                     const outside = !available.has(
                                       `${a.member_id}:${slot.time_slot_id}`,
                                     );
@@ -487,9 +600,18 @@ export function ShiftEditor() {
                                       <button
                                         type="button"
                                         draggable
-                                        className={`person-chip draggable-chip ${member?.role === "LEADER" ? "person-leader" : ""} ${outside ? "person-outside" : ""} ${selected ? "picked" : ""}`}
                                         key={a.member_id}
-                                        onClick={() => pick(person)}
+                                        className={`person-chip draggable-chip ${member?.role === "LEADER" ? "person-leader" : ""} ${outside ? "person-outside" : ""} ${selected ? "picked" : ""}`}
+                                        aria-pressed={selected}
+                                        title={
+                                          outside
+                                            ? "希望外の配置"
+                                            : "勤務希望あり"
+                                        }
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          pick(person);
+                                        }}
                                         onDragStart={(event) => {
                                           event.dataTransfer.effectAllowed =
                                             "move";
@@ -503,170 +625,250 @@ export function ShiftEditor() {
                                           setDraggedMember(null);
                                           setDropTarget(null);
                                         }}
-                                        aria-pressed={selected}
-                                        title={
-                                          outside
-                                            ? "希望外の配置"
-                                            : "勤務希望あり"
-                                        }
                                       >
-                                        <GripVertical
-                                          size={13}
-                                          aria-hidden="true"
-                                        />
+                                        {member?.role === "LEADER" && (
+                                          <span aria-label="リーダー">★</span>
+                                        )}
                                         {member?.name || "不明"}
-                                        {member?.role === "LEADER" && <b>L</b>}
                                       </button>
                                     );
-                                  })
-                                ) : (
-                                  <span className="assign-placeholder">
-                                    未配置
-                                  </span>
-                                )}
+                                  })}
+                                </div>
                               </div>
-                              {pickedMember?.timeSlotId ===
-                                slot.time_slot_id && (
+                            </td>
+                          );
+                        })}
+                        <td
+                          className={`reserve-col reserve-cell ${dropTarget === reserveKey ? "drop-active" : ""}`}
+                          tabIndex={0}
+                          aria-label={`${displayTime(slot.start_time)} 控え ${reserve.length}人`}
+                          onClick={() => {
+                            if (pickedMember)
+                              void moveMember(pickedMember, null);
+                          }}
+                          onKeyDown={(event) => {
+                            if (
+                              (event.key === "Enter" || event.key === " ") &&
+                              pickedMember
+                            ) {
+                              event.preventDefault();
+                              void moveMember(pickedMember, null);
+                            }
+                          }}
+                          onDragOver={(event) => {
+                            if (!draggedMember) return;
+                            event.preventDefault();
+                            setDropTarget(reserveKey);
+                          }}
+                          onDragLeave={() => setDropTarget(null)}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            drop(null);
+                          }}
+                        >
+                          <div className="shift-compact-meta">
+                            <span className="reserve-count">
+                              {reserve.length}人
+                            </span>
+                          </div>
+                          <div className="reserve-people">
+                            {reserve.map((member) => {
+                              const person: PickedMember = {
+                                memberId: member.member_id,
+                                timeSlotId: slot.time_slot_id,
+                                fromWorkSlotId: null,
+                              };
+                              const isAvailable = available.has(
+                                `${member.member_id}:${slot.time_slot_id}`,
+                              );
+                              const selected =
+                                pickedMember?.memberId === person.memberId &&
+                                pickedMember.timeSlotId === person.timeSlotId &&
+                                pickedMember.fromWorkSlotId === null;
+                              return (
                                 <button
                                   type="button"
-                                  className="cell-drop-button ready"
-                                  onClick={() =>
-                                    void moveMember(
-                                      pickedMember,
-                                      work.work_slot_id,
-                                    )
+                                  draggable
+                                  key={member.member_id}
+                                  className={`person-chip draggable-chip ${member.role === "LEADER" ? "person-leader" : ""} ${!isAvailable ? "person-outside" : ""} ${selected ? "picked" : ""}`}
+                                  aria-pressed={selected}
+                                  title={
+                                    isAvailable
+                                      ? "勤務希望あり"
+                                      : "勤務希望なし"
                                   }
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    pick(person);
+                                  }}
+                                  onDragStart={(event) => {
+                                    event.dataTransfer.effectAllowed = "move";
+                                    event.dataTransfer.setData(
+                                      "text/plain",
+                                      String(member.member_id),
+                                    );
+                                    setDraggedMember(person);
+                                  }}
+                                  onDragEnd={() => {
+                                    setDraggedMember(null);
+                                    setDropTarget(null);
+                                  }}
                                 >
-                                  ここに配置
+                                  {member.role === "LEADER" && (
+                                    <span aria-label="リーダー">★</span>
+                                  )}
+                                  {member.name}
                                 </button>
-                              )}
-                              <div className="cell-bottom">
-                                <label title="必要人数">
-                                  必要人数{" "}
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max="99"
-                                    aria-label={`${dept.name} ${displayTime(slot.start_time)}の必要人数`}
-                                    value={work.required_members}
-                                    onChange={(e) =>
-                                      updateRequirement(
-                                        work,
-                                        "required_members",
-                                        Number(e.target.value),
-                                      )
-                                    }
-                                  />
-                                </label>
-                                <label title="必要リーダー数">
-                                  リーダー数{" "}
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max="99"
-                                    aria-label={`${dept.name} ${displayTime(slot.start_time)}の必要リーダー数`}
-                                    value={work.required_leaders}
-                                    onChange={(e) =>
-                                      updateRequirement(
-                                        work,
-                                        "required_leaders",
-                                        Number(e.target.value),
-                                      )
-                                    }
-                                  />
-                                </label>
-                              </div>
-                              {issues.length > 0 && (
-                                <div className="cell-warnings">
-                                  {issues.map((warning) => (
-                                    <span key={warning}>
-                                      <AlertTriangle size={12} />
-                                      {warning}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </td>
-                        );
-                      })}
-                      <td
-                        className={`reserve-col reserve-cell ${dropTarget === reserveKey ? "drop-active" : ""}`}
-                        onDragOver={(event) => {
-                          if (draggedMember?.timeSlotId !== slot.time_slot_id)
-                            return;
-                          event.preventDefault();
-                          setDropTarget(reserveKey);
-                        }}
-                        onDragLeave={() => setDropTarget(null)}
-                        onDrop={(event) => {
-                          event.preventDefault();
-                          drop(slot.time_slot_id, null);
-                        }}
-                      >
-                        <div className="reserve-top">
-                          <strong>未配置 {reserve.length}人</strong>
-                        </div>
-                        <div className="reserve-people">
-                          {reserve.map((member) => {
-                            const person: PickedMember = {
-                              memberId: member.member_id,
-                              timeSlotId: slot.time_slot_id,
-                              fromWorkSlotId: null,
-                            };
-                            const selected =
-                              pickedMember?.memberId === person.memberId &&
-                              pickedMember.timeSlotId === person.timeSlotId &&
-                              pickedMember.fromWorkSlotId === null;
-                            return (
-                              <button
-                                type="button"
-                                draggable
-                                key={member.member_id}
-                                className={`person-chip draggable-chip ${member.role === "LEADER" ? "person-leader" : ""} ${selected ? "picked" : ""}`}
-                                onClick={() => pick(person)}
-                                onDragStart={(event) => {
-                                  event.dataTransfer.effectAllowed = "move";
-                                  event.dataTransfer.setData(
-                                    "text/plain",
-                                    String(member.member_id),
-                                  );
-                                  setDraggedMember(person);
-                                }}
-                                onDragEnd={() => {
-                                  setDraggedMember(null);
-                                  setDropTarget(null);
-                                }}
-                                aria-pressed={selected}
-                                title="勤務希望あり"
-                              >
-                                <GripVertical size={13} aria-hidden="true" />
-                                {member.name}
-                                {member.role === "LEADER" && <b>L</b>}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        {pickedMember?.timeSlotId === slot.time_slot_id &&
-                          pickedMember.fromWorkSlotId !== null && (
-                            <button
-                              type="button"
-                              className="cell-drop-button"
-                              onClick={() =>
-                                void moveMember(pickedMember, null)
-                              }
-                            >
-                              控えに戻す
-                            </button>
-                          )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+                              );
+                            })}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+          {selectedWork && selectedSlot && selectedDepartment && (
+            <>
+              <div
+                className="shift-detail-scrim"
+                onClick={() => setSelectedWorkId(null)}
+              />
+              <aside className="shift-detail-panel" aria-label="詳細設定">
+                <div className="shift-detail-heading">
+                  <div>
+                    <h2>{selectedDepartment.name}</h2>
+                    <span>
+                      {formatDate(day.date)}{" "}
+                      {displayTime(selectedSlot.start_time)}–
+                      {toTime(
+                        toMinutes(selectedSlot.start_time) +
+                          recruitment.slot_minutes,
+                      )}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="詳細を閉じる"
+                    onClick={() => setSelectedWorkId(null)}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                <div className="shift-detail-body">
+                  <div className="shift-detail-counts">
+                    <span>
+                      配置{" "}
+                      <strong>
+                        {
+                          assignments.filter(
+                            (a) => a.work_slot_id === selectedWork.work_slot_id,
+                          ).length
+                        }
+                      </strong>
+                      人
+                    </span>
+                    <span>
+                      リーダー{" "}
+                      <strong>
+                        {
+                          assignments.filter(
+                            (a) =>
+                              a.work_slot_id === selectedWork.work_slot_id &&
+                              memberById.get(a.member_id)?.role === "LEADER",
+                          ).length
+                        }
+                      </strong>
+                      人
+                    </span>
+                  </div>
+                  <div className="shift-detail-fields">
+                    <Field label="必要人数">
+                      <input
+                        className="input"
+                        type="number"
+                        min="0"
+                        max="99"
+                        value={selectedWork.required_members}
+                        onChange={(e) =>
+                          updateRequirement(
+                            selectedWork,
+                            "required_members",
+                            Number(e.target.value),
+                          )
+                        }
+                      />
+                    </Field>
+                    <Field label="必要リーダー数">
+                      <input
+                        className="input"
+                        type="number"
+                        min="0"
+                        max={selectedWork.required_members}
+                        value={selectedWork.required_leaders}
+                        onChange={(e) =>
+                          updateRequirement(
+                            selectedWork,
+                            "required_leaders",
+                            Number(e.target.value),
+                          )
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <section>
+                    <h3>配置中</h3>
+                    <div className="shift-detail-names">
+                      {assignments
+                        .filter(
+                          (a) => a.work_slot_id === selectedWork.work_slot_id,
+                        )
+                        .map((a) => (
+                          <span key={a.member_id}>
+                            {memberById.get(a.member_id)?.role === "LEADER"
+                              ? "★"
+                              : ""}
+                            {memberById.get(a.member_id)?.name || "不明"}
+                          </span>
+                        ))}
+                    </div>
+                  </section>
+                  <section>
+                    <h3>勤務希望者</h3>
+                    <div className="shift-detail-names">
+                      {members
+                        .filter((m) =>
+                          available.has(
+                            `${m.member_id}:${selectedSlot.time_slot_id}`,
+                          ),
+                        )
+                        .map((m) => (
+                          <span key={m.member_id}>
+                            {m.role === "LEADER" ? "★" : ""}
+                            {m.name}
+                          </span>
+                        ))}
+                    </div>
+                  </section>
+                  {issuesFor(selectedWork).length > 0 && (
+                    <section className="shift-detail-issues">
+                      <h3>警告</h3>
+                      {issuesFor(selectedWork).map((issue) => (
+                        <p key={issue}>
+                          <AlertTriangle size={15} />
+                          {issue}
+                        </p>
+                      ))}
+                    </section>
+                  )}
+                </div>
+              </aside>
+            </>
+          )}
+        </div>
       )}
       {roleEditorOpen && (
         <div
@@ -755,7 +957,7 @@ export function ShiftEditor() {
             {preview && (
               <div className="info-strip">
                 <Info size={16} />
-                自動生成のプレビューは未保存です。公開されるのは保存済みの配置です。
+                おすすめシフトのプレビューは未保存です。公開されるのは保存済みの配置です。
               </div>
             )}
             <div className="modal-actions">
@@ -768,9 +970,14 @@ export function ShiftEditor() {
               <Button
                 onClick={() =>
                   void run(
-                    () => shiftService.publish(recruitmentId),
+                    async () => {
+                      await shiftService.publish(recruitmentId);
+                      return true;
+                    },
                     "シフトを公開しました。",
-                  ).then(() => setPublishConfirm(false))
+                  ).then((published) => {
+                    if (published) setPublishConfirm(false);
+                  })
                 }
               >
                 公開する
