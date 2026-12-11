@@ -1,6 +1,7 @@
 import { Outlet } from "react-router-dom";
 import { useAuth } from "../AuthContext";
 import { Button, Card } from "./UI";
+import { AdminMeCheck } from "./AdminMeCheck";
 
 export function AdminGate() {
   const { status, busy, error, signInWithGoogle } = useAuth();
@@ -27,5 +28,5 @@ export function AdminGate() {
     );
   }
 
-  return <>{error && <div className="warning-strip" role="alert">{error}</div>}<Outlet /></>;
+  return <>{error && <div className="warning-strip" role="alert">{error}</div>}<AdminMeCheck /><Outlet /></>;
 }

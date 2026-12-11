@@ -137,6 +137,32 @@ svg {
   margin: 0 0 22px;
   font-size: 24px;
 }
+.admin-api-check {
+  max-width: 1302px;
+  margin: 14px auto 0;
+  padding: 9px 16px;
+  border: 1px solid #cfe5e4;
+  border-radius: 10px;
+  background: #e6f0f0;
+  color: #205d63;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font-size: 14px;
+}
+.admin-api-check button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .admin-api-check { margin: 10px 16px 0; }
+}
 .mobile-menu {
   display: none;
   background: none;
