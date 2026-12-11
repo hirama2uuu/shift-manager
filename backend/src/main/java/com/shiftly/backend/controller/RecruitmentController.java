@@ -7,10 +7,13 @@ import com.shiftly.backend.dto.RecruitmentSummary;
 import com.shiftly.backend.repository.RecruitmentMapper;
 import com.shiftly.backend.service.RecruitmentService;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api")
@@ -38,10 +41,19 @@ public class RecruitmentController {
         return result;
     }
 
-    @PostMapping("/admin/recruitments")
-    public void createRecruitment(@RequestBody CreateRecruitmentRequest request){
-        throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED);
+    @GetMapping("/admin/me")
+    public String getCurrentUser(@AuthenticationPrincipal  Jwt jwt){
+        return jwt.getSubject();
     }
+
+
+    @PostMapping("/admin/recruitments")
+    public void createRecruitment( @RequestBody CreateRecruitmentRequest request, @AuthenticationPrincipal Jwt jwt) {
+        UUID userId = UUID.fromString(jwt.getSubject());
+
+    }
+
+
 
 
 }

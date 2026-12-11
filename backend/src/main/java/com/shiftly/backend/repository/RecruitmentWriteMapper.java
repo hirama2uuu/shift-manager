@@ -9,6 +9,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 import java.time.LocalTime;
+import java.util.UUID;
 
 @Mapper
 public interface RecruitmentWriteMapper {
@@ -29,6 +30,7 @@ public interface RecruitmentWriteMapper {
     @Insert("INSERT INTO work_slots (recruitment_id, department_id, time_slot_id, required_members, required_leaders)VALUES(#{recruitmentId}, #{departmentId}, #{timeSlotId}, #{requiredMembers}, 0)")
     int insertWorkSlot(@Param("recruitmentId") int recruitmentId,@Param("departmentId") int departmentId, @Param("timeSlotId") int timeSlotId, @Param("requiredMembers") int requiredMembers);
 
-
+    @Insert("INSERT INTO recruitment_admins (recruitment_id,user_id) VALUES(#{recruitmentId},#{userId})")
+    int insertRecruitAdmin(@Param("recruitmentId")int recruitmentId,@Param("userId") UUID userId);
 
 }
